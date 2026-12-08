@@ -397,7 +397,18 @@ export default function OmniTransitPage() {
 
   if (!hasAuth) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <OmniCard chromaticSurface accent="teal" className="space-y-2 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#268E82]">
+            OmniTransit · Mobility & Environmental Intelligence
+          </p>
+          <h1 className="font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+            Map-First Route Comparison & Departure Planning
+          </h1>
+          <p className="text-xs text-[var(--omni-text-secondary)]">
+            MapLibre + OpenStreetMap visualization, honest live vs. estimated routing, Open-Meteo weather advisories, and OmniPlan departure timing.
+          </p>
+        </OmniCard>
         <OmniStateBanner
           kind="empty"
           title="Sign in required"

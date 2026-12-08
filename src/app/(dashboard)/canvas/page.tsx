@@ -104,7 +104,18 @@ export default function OmniCanvasPage() {
 
   if (!hasAuth) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <OmniCard chromaticSurface accent="violet" className="space-y-2 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7265E8]">
+            OmniLink · OmniCanvas
+          </p>
+          <h1 className="font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+            Cross-Module Orchestration & Trusted Workspace
+          </h1>
+          <p className="text-xs text-[var(--omni-text-secondary)]">
+            Deterministic DAG orchestration across OmniCloset, OmniStudio, OmniTransit, OmniMemory, OmniFinance, OmniMarket, and OmniPlan.
+          </p>
+        </OmniCard>
         <OmniStateBanner
           kind="empty"
           title="Sign in required"

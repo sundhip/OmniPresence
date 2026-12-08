@@ -289,7 +289,18 @@ export default function OmniMemoryPage() {
 
   if (!hasAuth) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <OmniCard chromaticSurface accent="cobalt" className="space-y-2 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#4275D9]">
+            OmniMemory · Personal Knowledge & Document Intelligence
+          </p>
+          <h1 className="font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+            Secure Document Library & Grounded Q&A
+          </h1>
+          <p className="text-xs text-[var(--omni-text-secondary)]">
+            Upload PDF, DOCX, TXT, or Markdown; organize by collection & tags; search passages with page citations and prompt-injection isolation.
+          </p>
+        </OmniCard>
         <OmniStateBanner
           kind="empty"
           title="Sign in required"

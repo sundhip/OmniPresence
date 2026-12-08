@@ -20,6 +20,7 @@ import {
   OmniButton,
   OmniCard,
   OmniSwitch,
+  omniButtonClasses,
 } from "@/components/omnifluid";
 import {
   OmniAssemble,
@@ -111,19 +112,18 @@ export default function LandingPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                <Link href="/signup">
-                  <OmniButton
-                    size="lg"
-                    variant="chromatic"
-                    rightIcon={<ArrowRight className="h-4 w-4" />}
-                  >
-                    Get Started
-                  </OmniButton>
+                <Link
+                  href="/signup"
+                  className={omniButtonClasses({ size: "lg", variant: "chromatic" })}
+                >
+                  <span>Get Started</span>
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
-                <Link href="/login?demo=1">
-                  <OmniButton size="lg" variant="secondary">
-                    Explore Demo
-                  </OmniButton>
+                <Link
+                  href="/login?demo=1"
+                  className={omniButtonClasses({ size: "lg", variant: "secondary" })}
+                >
+                  Explore Demo
                 </Link>
               </div>
             </OmniCard>
@@ -134,7 +134,7 @@ export default function LandingPage() {
               accent="violet"
               className="flex flex-col justify-between gap-6 md:col-span-6 xl:col-span-5 p-6"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <OmniLife state={heroState} size={48} />
                   <div>
@@ -142,11 +142,11 @@ export default function LandingPage() {
                       OP AI Intelligence Core
                     </p>
                     <p className="text-xs text-[var(--omni-text-muted)]">
-                      State: {heroState}
+                      State: {heroState.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full bg-[var(--omni-teal-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--omni-teal)]">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--omni-teal-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--omni-teal)]">
                   Live Preview
                 </span>
               </div>
@@ -180,7 +180,7 @@ export default function LandingPage() {
                       variant={heroState === st ? "primary" : "ghost"}
                       onClick={() => setHeroState(st)}
                     >
-                      {st}
+                      {st.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
                     </OmniButton>
                   )
                 )}
@@ -221,10 +221,11 @@ export default function LandingPage() {
                   {selectedMod.summary}
                 </p>
               </div>
-              <Link href="/features">
-                <OmniButton variant="secondary" size="sm">
-                  Explore Capabilities
-                </OmniButton>
+              <Link
+                href="/features"
+                className={omniButtonClasses({ variant: "secondary", size: "sm" })}
+              >
+                Explore Capabilities
               </Link>
             </div>
           </OmniChromatic>
@@ -234,8 +235,11 @@ export default function LandingPage() {
         <section aria-labelledby="wardrobe-heading">
           <OmniCard accent="teal" className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="rounded-full bg-[var(--omni-teal-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--omni-teal)]">
+              <div className="space-y-1">
+                <p className="font-mono text-xs uppercase tracking-widest text-[var(--omni-teal)]">
+                  03 · Intelligent Wardrobe
+                </p>
+                <span className="inline-block rounded-full bg-[var(--omni-teal-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--omni-teal)]">
                   Sample Demonstration
                 </span>
                 <h2 id="wardrobe-heading" className="mt-2 font-display text-2xl font-bold">
@@ -431,15 +435,17 @@ export default function LandingPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link href="/signup">
-                <OmniButton size="lg" variant="chromatic">
-                  Create Account
-                </OmniButton>
+              <Link
+                href="/signup"
+                className={omniButtonClasses({ size: "lg", variant: "chromatic" })}
+              >
+                Create Account
               </Link>
-              <Link href="/login?demo=1">
-                <OmniButton size="lg" variant="secondary">
-                  Explore Demo
-                </OmniButton>
+              <Link
+                href="/login?demo=1"
+                className={omniButtonClasses({ size: "lg", variant: "secondary" })}
+              >
+                Explore Demo
               </Link>
             </div>
           </OmniCard>

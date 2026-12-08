@@ -539,7 +539,18 @@ export default function OmniPlanCalendarPage() {
 
   if (!hasAuth) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <OmniCard chromaticSurface accent="violet" className="space-y-2 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7265E8]">
+            OmniPlan · Living Personal Timeline
+          </p>
+          <h1 className="font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+            Calendar, Tasks & Cross-Module Preparation
+          </h1>
+          <p className="text-xs text-[var(--omni-text-secondary)]">
+            Day, week, month, and agenda scheduling with ZoneInfo timezones, .ics portability, and OmniLink preparation checklists.
+          </p>
+        </OmniCard>
         <OmniStateBanner
           kind="empty"
           title="Sign in required"
@@ -565,7 +576,7 @@ export default function OmniPlanCalendarPage() {
               Calendar, Tasks & Cross-Module Preparation
             </h1>
             <p className="mt-1 text-xs text-[var(--omni-text-secondary)]">
-              Deterministic timezone scheduling, `.ics` portability, and OmniLink preparation across Wardrobe, Finance, Memory, and Transit.
+              Deterministic timezone scheduling, .ics portability, and OmniLink preparation across Wardrobe, Finance, Memory, and Transit.
             </p>
           </div>
 

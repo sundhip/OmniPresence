@@ -202,7 +202,18 @@ export default function OmniInsightsPage() {
 
   if (!hasAuth) {
     return (
-      <div className="mx-auto max-w-5xl p-6">
+      <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+        <OmniCard chromaticSurface accent="copper" className="space-y-2 p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#E99B62]">
+            OP Pulse · OmniInsights
+          </p>
+          <h1 className="font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+            Proactive Briefing, Notification Center & Analytics
+          </h1>
+          <p className="text-xs text-[var(--omni-text-secondary)]">
+            Threshold-based alerts with quiet hours, timezone support, deduplication, and transparent cross-module metrics.
+          </p>
+        </OmniCard>
         <OmniStateBanner
           kind="empty"
           title="Sign in required"

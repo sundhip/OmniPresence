@@ -4,15 +4,22 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   Bell,
+  BookOpen,
   Calendar,
   ChevronRight,
   Command,
   Compass,
+  Layers,
+  LayoutGrid,
   LogOut,
+  Navigation,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shirt,
@@ -34,21 +41,23 @@ import {
 } from "@/components/omnifluid";
 
 const NAV_ITEMS = [
-  { href: "/home", label: "Command", icon: <Compass className="h-4 w-4" /> },
-  { href: "/assistant", label: "OP AI", icon: <Sparkles className="h-4 w-4" /> },
-  { href: "/canvas", label: "OmniCanvas", icon: <Compass className="h-4 w-4" /> },
-  { href: "/insights", label: "OmniInsights", icon: <Bell className="h-4 w-4" /> },
-  { href: "/sync", label: "OmniSync", icon: <Compass className="h-4 w-4" /> },
-  { href: "/wardrobe", label: "OmniCloset", icon: <Shirt className="h-4 w-4" /> },
-  { href: "/outfits", label: "OmniStudio", icon: <Plus className="h-4 w-4" /> },
-  { href: "/finance", label: "OmniFinance", icon: <Wallet className="h-4 w-4" /> },
-  { href: "/calendar", label: "OmniPlan", icon: <Calendar className="h-4 w-4" /> },
-  { href: "/transit", label: "OmniTransit", icon: <Compass className="h-4 w-4" /> },
-  { href: "/knowledge", label: "OmniMemory", icon: <Search className="h-4 w-4" /> },
-  { href: "/marketplace", label: "OmniMarket", icon: <ShoppingBag className="h-4 w-4" /> },
-  { href: "/profile", label: "OmniTwin", icon: <User className="h-4 w-4" /> },
-  { href: "/settings", label: "Settings", icon: <Settings className="h-4 w-4" /> },
+  { href: "/home", label: "Command", shortLabel: "Home", icon: <Compass className="h-4 w-4" /> },
+  { href: "/assistant", label: "OP AI", shortLabel: "OP AI", icon: <Sparkles className="h-4 w-4" /> },
+  { href: "/canvas", label: "OmniCanvas", shortLabel: "Canvas", icon: <Layers className="h-4 w-4" /> },
+  { href: "/insights", label: "OmniInsights", shortLabel: "Insights", icon: <BarChart3 className="h-4 w-4" /> },
+  { href: "/sync", label: "OmniSync", shortLabel: "Sync", icon: <RefreshCw className="h-4 w-4" /> },
+  { href: "/wardrobe", label: "OmniCloset", shortLabel: "Closet", icon: <Shirt className="h-4 w-4" /> },
+  { href: "/outfits", label: "OmniStudio", shortLabel: "Studio", icon: <Palette className="h-4 w-4" /> },
+  { href: "/finance", label: "OmniFinance", shortLabel: "Finance", icon: <Wallet className="h-4 w-4" /> },
+  { href: "/calendar", label: "OmniPlan", shortLabel: "Plan", icon: <Calendar className="h-4 w-4" /> },
+  { href: "/transit", label: "OmniTransit", shortLabel: "Transit", icon: <Navigation className="h-4 w-4" /> },
+  { href: "/knowledge", label: "OmniMemory", shortLabel: "Memory", icon: <BookOpen className="h-4 w-4" /> },
+  { href: "/marketplace", label: "OmniMarket", shortLabel: "Market", icon: <ShoppingBag className="h-4 w-4" /> },
+  { href: "/profile", label: "OmniTwin", shortLabel: "Twin", icon: <User className="h-4 w-4" /> },
+  { href: "/settings", label: "Settings", shortLabel: "Settings", icon: <Settings className="h-4 w-4" /> },
 ];
+
+const MOBILE_DOCK_HREFS = ["/home", "/assistant", "/wardrobe", "/calendar"];
 
 export function CommandShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -59,6 +68,7 @@ export function CommandShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Hydrate omniApi token from localStorage on mount
   useEffect(() => {
@@ -196,6 +206,7 @@ export function CommandShell({ children }: { children: React.ReactNode }) {
                     size="sm"
                     variant="tonal"
                     aria-label="Quick Action"
+                    className="w-9 px-0 gap-0 sm:w-auto sm:px-3.5 sm:gap-1.5"
                     leftIcon={<Plus className="h-3.5 w-3.5" />}
                   >
                     <span className="hidden sm:inline">Quick Action</span>
@@ -257,7 +268,7 @@ export function CommandShell({ children }: { children: React.ReactNode }) {
         aria-label="Mobile navigation dock"
         className="fixed bottom-3 left-3 right-3 z-40 flex md:hidden items-center justify-around rounded-[18px] border border-[var(--omni-border-strong)] bg-[var(--omni-surface-elevated)] px-2 py-1.5 shadow-[var(--omni-shadow-elevated)]"
       >
-        {NAV_ITEMS.slice(0, 5).map((item) => {
+        {NAV_ITEMS.filter((i) => MOBILE_DOCK_HREFS.includes(i.href)).map((item) => {
           const active = pathname === item.href;
           return (
             <Link
@@ -271,11 +282,48 @@ export function CommandShell({ children }: { children: React.ReactNode }) {
               }`}
             >
               {item.icon}
-              <span className="truncate max-w-[56px]">{item.label}</span>
+              <span className="whitespace-nowrap">{item.shortLabel}</span>
             </Link>
           );
         })}
+        <button
+          type="button"
+          aria-label="All modules"
+          onClick={() => setMobileNavOpen(true)}
+          className="omni-focus-ring flex min-h-[44px] min-w-[52px] flex-col items-center justify-center gap-0.5 rounded-[12px] px-2 text-[11px] font-medium text-[var(--omni-text-muted)]"
+        >
+          <LayoutGrid className="h-4 w-4" />
+          <span className="whitespace-nowrap">More</span>
+        </button>
       </nav>
+
+      {/* Mobile All-Modules Drawer */}
+      <OmniDrawer
+        open={mobileNavOpen}
+        onOpenChange={setMobileNavOpen}
+        title="All omniXperience Modules"
+      >
+        <div className="grid grid-cols-2 gap-2">
+          {NAV_ITEMS.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileNavOpen(false)}
+                className={`omni-focus-ring flex items-center gap-2.5 rounded-[12px] border px-3 py-2.5 text-xs font-medium ${
+                  active
+                    ? "border-[var(--omni-accent)] bg-[var(--omni-accent-soft)] text-[var(--omni-accent-contrast)]"
+                    : "border-[var(--omni-border)] bg-[var(--omni-surface)] text-[var(--omni-text-primary)]"
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </OmniDrawer>
 
       {/* Global Command Palette */}
       <OmniCommandPalette

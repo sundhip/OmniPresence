@@ -63,7 +63,7 @@ export function OmniCard({
         <span
           aria-hidden="true"
           className={cn(
-            "absolute left-0 top-5 h-7 w-1 rounded-r-full",
+            "absolute left-6 top-0 h-[3px] w-12 rounded-b-full",
             ACCENT_DOT[accent]
           )}
         />

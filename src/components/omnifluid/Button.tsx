@@ -34,6 +34,23 @@ const SIZE_CLASSES: Record<NonNullable<OmniButtonProps["size"]>, string> = {
   lg: "h-12 px-6 text-base rounded-[16px] gap-2.5",
 };
 
+export function omniButtonClasses({
+  variant = "primary",
+  size = "md",
+  className,
+}: {
+  variant?: NonNullable<OmniButtonProps["variant"]>;
+  size?: NonNullable<OmniButtonProps["size"]>;
+  className?: string;
+}) {
+  return cn(
+    "omni-focus-ring inline-flex items-center justify-center font-medium transition-all duration-150 select-none disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98]",
+    VARIANT_CLASSES[variant],
+    SIZE_CLASSES[size],
+    className
+  );
+}
+
 export const OmniButton = React.forwardRef<HTMLButtonElement, OmniButtonProps>(
   (
     {

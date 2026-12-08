@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Menu, SunMoon, X } from "lucide-react";
 import { useOmniAdapt } from "@/context/OmniAdaptContext";
-import { OmniButton, OmniIconButton } from "@/components/omnifluid";
+import { OmniIconButton, omniButtonClasses } from "@/components/omnifluid";
 
 const NAV_LINKS = [
   { href: "/features", label: "Features" },
@@ -59,15 +59,11 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
             >
               <SunMoon className="h-4 w-4" />
             </OmniIconButton>
-            <Link href="/login">
-              <OmniButton size="sm" variant="ghost">
-                Sign In
-              </OmniButton>
+            <Link href="/login" className={omniButtonClasses({ size: "sm", variant: "ghost" })}>
+              Sign In
             </Link>
-            <Link href="/signup">
-              <OmniButton size="sm" variant="primary">
-                Get Started
-              </OmniButton>
+            <Link href="/signup" className={omniButtonClasses({ size: "sm", variant: "primary" })}>
+              Get Started
             </Link>
           </div>
 
@@ -107,15 +103,17 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
                 </Link>
               ))}
               <div className="flex gap-2 pt-2 border-t border-[var(--omni-border-subtle)]">
-                <Link href="/login" className="flex-1">
-                  <OmniButton size="sm" variant="secondary" className="w-full">
-                    Sign In
-                  </OmniButton>
+                <Link
+                  href="/login"
+                  className={omniButtonClasses({ size: "sm", variant: "secondary", className: "flex-1" })}
+                >
+                  Sign In
                 </Link>
-                <Link href="/signup" className="flex-1">
-                  <OmniButton size="sm" variant="primary" className="w-full">
-                    Get Started
-                  </OmniButton>
+                <Link
+                  href="/signup"
+                  className={omniButtonClasses({ size: "sm", variant: "primary", className: "flex-1" })}
+                >
+                  Get Started
                 </Link>
               </div>
             </div>

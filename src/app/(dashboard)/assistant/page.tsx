@@ -1,497 +1,468 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/context/ToastContext";
-import { assistantService } from "@/services/assistantService";
-import { ChatMessage, PendingAction } from "@/types/assistant";
-import { Button } from "@/components/ui/Button";
-import { FormattedMessage } from "@/components/ui/FormattedMessage";
+import React, { useEffect, useRef, useState } from "react";
+import { Brain, Mic, MicOff, RefreshCw, Search, Send, Square, Trash2, Volume2, VolumeX } from "lucide-react";
+import { omniApi } from "@/lib/api/client";
 import {
-  Sparkles,
-  Send,
-  User,
-  Bot,
-  Calendar,
-  Clock,
-  Shirt,
-  Train,
-  CheckCircle2,
-  AlertTriangle,
-  DollarSign,
-  ChevronRight,
-  HelpCircle,
-  RotateCcw,
-  Check,
-  X,
-  MapPin,
-  Tag,
-  Zap,
-  ArrowRight,
-  TrendingUp,
-} from "lucide-react";
+  OmniAIConversationBubble,
+  OmniButton,
+  OmniCard,
+  OmniDrawer,
+  OmniIconButton,
+  OmniStateBanner,
+  OmniTextField,
+  OmniToolExecutionCard,
+} from "@/components/omnifluid";
+import { OmniConnect, OmniLife, OmniLifeState, OmniVoice } from "@/components/omnimotion";
 
-export default function AssistantPage() {
-  const { user } = useAuth();
-  const { success, error: toastError } = useToast();
+interface ChatMsg {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  model_used?: string;
+  tool_execution?: {
+    id: string;
+    tool_name: string;
+    status: "pending_confirmation" | "executed" | "rejected";
+  };
+}
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputValue, setInputValue] = useState("");
-  const [isThinking, setIsThinking] = useState(false);
-  const [executingActionId, setExecutingActionId] = useState<string | null>(null);
+interface ConvSummary {
+  id: string;
+  title: string;
+}
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+interface MemoryItem {
+  id: string;
+  category: string;
+  summary: string;
+}
 
-  const quickPrompts = [
-    "What should I wear today?",
-    "Explain quantum computing simply",
-    "Help me write a professional leave email",
-    "How to style a white shirt?",
-    "Add ₹450 for lunch",
-    "What is my remaining budget?",
-    "I have a wedding tomorrow. What should I wear and will it rain?",
-  ];
+export default function OPAIWorkspacePage() {
+  const [hasAuth, setHasAuth] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ConvSummary[]>([]);
+  const [convSearch, setConvSearch] = useState("");
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [input, setInput] = useState("");
+  const [stage, setStage] = useState<string>("idle");
+  const [lifeState, setLifeState] = useState<OmniLifeState>("idle");
+  const [streaming, setStreaming] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [newMemory, setNewMemory] = useState("");
+  const [modelStatus, setModelStatus] = useState<string>("deterministic");
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const initializeWelcome = () => {
-    setMessages([
-      {
-        id: "msg_welcome",
-        sender: "assistant",
-        text: `Hello ${user?.name || "there"}! I am **OP AI**, your personal intelligence assistant.\n\nI have active, private contextual awareness over your:\n• **Digital Wardrobe** & Wear History\n• **Calendar Schedule** & Transit Routes\n• **Live Local Weather**\n• **Personal Finance Goals**\n\nHow can I help you plan your day?`,
-        timestamp: new Date().toISOString(),
-        suggestedActions: [
-          {
-            label: "What should I wear today?",
-            actionType: "query",
-            payload: "What should I wear today?",
-          },
-          {
-            label: "What's on my schedule?",
-            actionType: "query",
-            payload: "What's on my schedule?",
-          },
-          {
-            label: "What is my remaining budget?",
-            actionType: "query",
-            payload: "What is my remaining budget?",
-          },
-        ],
-      },
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/+$/, "");
+
+  const loadWorkspaceData = async (tok: string, q = "") => {
+    const hdr = { Authorization: `Bearer ${tok}` };
+    const [convsRes, memRes, modRes] = await Promise.all([
+      fetch(`${apiBase}/intelligence/conversations${q ? `?q=${encodeURIComponent(q)}` : ""}`, { headers: hdr }).then((r) => r.json()).catch(() => null),
+      fetch(`${apiBase}/intelligence/memories`, { headers: hdr }).then((r) => r.json()).catch(() => null),
+      fetch(`${apiBase}/intelligence/models/status`, { headers: hdr }).then((r) => r.json()).catch(() => null),
     ]);
+    if (convsRes?.data) setConversations(convsRes.data);
+    if (memRes?.data) setMemories(memRes.data);
+    if (modRes?.data) {
+      setModelStatus(
+        modRes.data.ollama?.available
+          ? "Ollama (Local)"
+          : modRes.data.gemini?.available
+          ? "Gemini API"
+          : "Deterministic Local Engine"
+      );
+    }
   };
 
   useEffect(() => {
-    initializeWelcome();
-  }, [user]);
+    const tok = localStorage.getItem("omnixperience_access_token");
+    if (tok) {
+      omniApi.setAccessToken(tok);
+      setToken(tok);
+      setHasAuth(true);
+      loadWorkspaceData(tok);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isThinking]);
+  const loadConversation = async (id: string) => {
+    if (!token) return;
+    setActiveConvId(id);
+    const res = await fetch(`${apiBase}/intelligence/conversations/${id}/messages`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    if (res?.data) {
+      setMessages(res.data);
+    }
+  };
 
-  const handleSendMessage = async (textToSend?: string) => {
-    const query = (textToSend || inputValue).trim();
-    if (!query || isThinking) return;
+  const sendPrompt = async (text: string) => {
+    if (!text.trim() || !token) return;
+    setError(null);
+    setStreaming(true);
+    setLifeState("thinking");
+    setStage("request_received");
 
-    const userMsg: ChatMessage = {
-      id: `msg_u_${Date.now()}`,
-      sender: "user",
-      text: query,
-      timestamp: new Date().toISOString(),
-    };
+    const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: "user", content: text };
+    setMessages((prev) => [...prev, userMsg]);
+    setInput("");
 
-    const newHistory = [...messages, userMsg];
-    setMessages(newHistory);
-    if (!textToSend) setInputValue("");
-    setIsThinking(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
 
     try {
-      const recentTurns = newHistory.slice(-4).map((m) => ({
-        sender: m.sender,
-        text: m.text,
-      }));
-
-      const assistantReply = await assistantService.askAssistant(query, recentTurns);
-      setMessages((prev) => [...prev, assistantReply]);
-    } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg_err_${Date.now()}`,
-          sender: "assistant",
-          text: "I encountered a temporary issue accessing your contextual data. Please try asking again.",
-          timestamp: new Date().toISOString(),
+      const res = await fetch(`${apiBase}/intelligence/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
-      ]);
-    } finally {
-      setIsThinking(false);
-    }
-  };
+        body: JSON.stringify({ conversation_id: activeConvId, message: text }),
+        signal: ctrl.signal,
+      });
 
-  const handleActionClick = (action: NonNullable<ChatMessage["suggestedActions"]>[0]) => {
-    if (action.actionType === "query" && action.payload) {
-      handleSendMessage(action.payload);
-    }
-  };
-
-  const handleExecuteAction = async (msgId: string, action: PendingAction) => {
-    setExecutingActionId(action.id);
-    try {
-      const res = await assistantService.executePendingAction(action);
-      if (res.success) {
-        success("Action Executed", res.message);
-        // Update message state to show action executed
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === msgId && m.pendingAction
-              ? {
-                  ...m,
-                  pendingAction: { ...m.pendingAction, status: "executed" },
-                  text: `${m.text}\n\n✓ **Action Completed**: ${res.message}`,
-                }
-              : m
-          )
-        );
-      } else {
-        toastError("Execution Failed", res.message);
+      if (!res.ok || !res.body) {
+        throw new Error(`OP AI request failed (${res.status})`);
       }
-    } catch (e: any) {
-      toastError("Error", e.message);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          const eventLine = frame.split("\n").find((l) => l.startsWith("event:"));
+          const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
+          if (!eventLine || !dataLine) continue;
+          const evType = eventLine.replace("event:", "").trim();
+          const data = JSON.parse(dataLine.replace("data:", "").trim());
+
+          if (evType === "stage") {
+            setStage(data.stage);
+            if (data.stage === "context_retrieval") setLifeState("retrieving");
+            if (data.stage === "tool_execution") setLifeState("executing_tool");
+          } else if (evType === "completion") {
+            setActiveConvId(data.conversation_id);
+            setLifeState("complete");
+            setStage("completion");
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: data.assistant_message_id,
+                role: "assistant",
+                content: data.reply,
+                model_used: data.model_used,
+                tool_execution: data.tool_execution,
+              },
+            ]);
+            if (ttsEnabled && typeof window !== "undefined" && "speechSynthesis" in window) {
+              window.speechSynthesis.speak(new SpeechSynthesisUtterance(data.reply));
+            }
+            loadWorkspaceData(token, convSearch);
+          }
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") {
+        setStage("cancelled");
+        setLifeState("idle");
+      } else {
+        setError(err instanceof Error ? err.message : "OP AI error");
+        setLifeState("idle");
+      }
     } finally {
-      setExecutingActionId(null);
+      setStreaming(false);
+      abortRef.current = null;
     }
   };
 
-  const handleCancelAction = (msgId: string) => {
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === msgId && m.pendingAction
-          ? {
-              ...m,
-              pendingAction: { ...m.pendingAction, status: "cancelled" },
-              text: `${m.text}\n\n✗ *Action cancelled.*`,
-            }
-          : m
-      )
-    );
+  const handleToolDecision = async (execId: string, action: "confirm" | "reject") => {
+    if (!token) return;
+    const res = await fetch(`${apiBase}/intelligence/tools/${execId}/${action}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    if (res?.data) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.tool_execution?.id === execId
+            ? { ...m, tool_execution: { ...m.tool_execution, status: res.data.status } }
+            : m
+        )
+      );
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError("Speech recognition is not supported in this browser.");
+      return;
+    }
+     
+    const rec = new (SpeechRec as any)();
+    rec.lang = "en-US";
+    rec.onstart = () => setVoiceActive(true);
+    rec.onend = () => setVoiceActive(false);
+     
+    rec.onresult = (e: any) => {
+      const transcript = e.results?.[0]?.[0]?.transcript;
+      if (transcript) setInput(transcript);
+    };
+    rec.start();
+  };
+
+  const addMemory = async () => {
+    if (!token || !newMemory.trim()) return;
+    await fetch(`${apiBase}/intelligence/memories`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ category: "preference", summary: newMemory.trim() }),
+    });
+    setNewMemory("");
+    loadWorkspaceData(token, convSearch);
+  };
+
+  const deleteMemory = async (id: string) => {
+    if (!token) return;
+    await fetch(`${apiBase}/intelligence/memories/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    loadWorkspaceData(token, convSearch);
   };
 
   return (
-    <div className="space-y-4 animate-fade-in max-w-4xl h-[calc(100vh-6rem)] flex flex-col pb-2">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3 flex-shrink-0">
+    <div className="mx-auto max-w-[1400px] space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#6657D9] to-[#8B74EC] text-white flex items-center justify-center shadow-md shadow-[#6657D9]/20">
-            <Sparkles className="w-5 h-5" />
-          </div>
+          <OmniLife state={lifeState} size={46} />
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-[var(--text-primary)]">
-                OP AI Personal Intelligence
-              </h1>
-              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20">
-                Live Context
-              </span>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Grounded in your actual wardrobe, schedule, transit options, and financial goals.
+            <p className="font-mono text-xs uppercase tracking-widest text-[var(--omni-accent-contrast)]">
+              OP AI · {modelStatus}
             </p>
+            <h1 className="font-display text-2xl font-extrabold">
+              Personal Intelligence Assistant
+            </h1>
           </div>
         </div>
-
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={initializeWelcome}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          title="Reset Conversation"
-        >
-          <RotateCcw className="w-3.5 h-3.5 mr-1" /> Clear Chat
-        </Button>
-      </div>
-
-      {/* Messages Container */}
-      <div className="flex-1 overflow-y-auto space-y-4 pr-1 scroll-smooth">
-        {messages.map((msg) => {
-          const isUser = msg.sender === "user";
-
-          return (
-            <div
-              key={msg.id}
-              className={`flex gap-3 ${isUser ? "justify-end" : "justify-start"} animate-fade-in`}
-            >
-              {!isUser && (
-                <div className="w-8 h-8 rounded-xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center flex-shrink-0 mt-1 shadow-sm">
-                  <Bot className="w-4 h-4" />
-                </div>
-              )}
-
-              <div
-                className={`max-w-[85%] sm:max-w-[75%] rounded-3xl p-4 sm:p-5 text-xs sm:text-sm space-y-3.5 shadow-sm ${
-                  isUser
-                    ? "bg-[var(--primary)] text-white rounded-br-xs"
-                    : "bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] rounded-bl-xs"
-                }`}
-              >
-                {/* Formatted Text Content */}
-                <FormattedMessage text={msg.text} isUser={isUser} />
-
-                {/* 1. EMBEDDED OUTFIT CARD */}
-                {!isUser && msg.embeddedCard?.type === "outfit" && (
-                  <div className="p-4 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-bold text-xs text-[var(--text-primary)]">
-                        <Shirt className="w-4 h-4 text-[var(--primary)]" />
-                        <span>{msg.embeddedCard.title}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                        {msg.embeddedCard.details.matchScore || 9.2} Match
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                      {msg.embeddedCard.details.topName && (
-                        <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-                          <span className="text-[10px] text-[var(--text-muted)] block font-semibold">Top</span>
-                          <p className="font-bold text-[var(--text-primary)] truncate">
-                            {msg.embeddedCard.details.topName}
-                          </p>
-                        </div>
-                      )}
-                      {msg.embeddedCard.details.bottomName && (
-                        <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-                          <span className="text-[10px] text-[var(--text-muted)] block font-semibold">Bottom</span>
-                          <p className="font-bold text-[var(--text-primary)] truncate">
-                            {msg.embeddedCard.details.bottomName}
-                          </p>
-                        </div>
-                      )}
-                      {msg.embeddedCard.details.shoesName && (
-                        <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1 col-span-2 sm:col-span-1">
-                          <span className="text-[10px] text-[var(--text-muted)] block font-semibold">Footwear</span>
-                          <p className="font-bold text-[var(--text-primary)] truncate">
-                            {msg.embeddedCard.details.shoesName}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. EMBEDDED EVENT & TRANSIT CARD */}
-                {!isUser && msg.embeddedCard?.type === "event" && (
-                  <div className="p-4 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-2.5">
-                    <div className="flex items-center gap-1.5 font-bold text-xs text-[var(--text-primary)]">
-                      <Train className="w-4 h-4 text-emerald-500" />
-                      <span>{msg.embeddedCard.title}</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                        <span className="text-[10px] text-[var(--text-muted)] block">Departure Time</span>
-                        <p className="font-bold text-[var(--text-primary)]">
-                          {msg.embeddedCard.details.departureTime}
-                        </p>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                        <span className="text-[10px] text-[var(--text-muted)] block">Transit Duration</span>
-                        <p className="font-bold text-[var(--text-primary)]">
-                          {msg.embeddedCard.details.duration} ({msg.embeddedCard.details.cost})
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. EMBEDDED FINANCIAL SUMMARY CARD */}
-                {!isUser && msg.embeddedCard?.type === "finance" && (
-                  <div className="p-4 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-2.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)]">
-                      <div className="flex items-center gap-1.5">
-                        <TrendingUp className="w-4 h-4 text-[var(--primary)]" />
-                        <span>{msg.embeddedCard.title}</span>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                        <span className="text-[10px] text-[var(--text-muted)] block">Remaining</span>
-                        <p className="font-bold text-emerald-500 text-sm">
-                          ₹{msg.embeddedCard.details.remaining?.toLocaleString() || 0}
-                        </p>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                        <span className="text-[10px] text-[var(--text-muted)] block">Spent This Month</span>
-                        <p className="font-bold text-amber-500 text-sm">
-                          ₹{msg.embeddedCard.details.spent?.toLocaleString() || 0}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3.5 MULTI-DOMAIN COMPOUND CARD */}
-                {!isUser && msg.embeddedCard?.type === "multi_domain" && (
-                  <div className="p-4 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-bold text-xs text-[var(--text-primary)]">
-                        <Sparkles className="w-4 h-4 text-[var(--primary)]" />
-                        <span>{msg.embeddedCard.title}</span>
-                      </div>
-                      <span className="text-[10px] text-[var(--text-muted)] font-medium">
-                        {msg.embeddedCard.subtitle}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                      {msg.embeddedCard.details.eventTitle && (
-                        <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] col-span-2 sm:col-span-1">
-                          <span className="text-[10px] text-[var(--text-muted)] block">Event</span>
-                          <p className="font-bold text-[var(--text-primary)] truncate">
-                            {msg.embeddedCard.details.eventTitle}
-                          </p>
-                        </div>
-                      )}
-                      {msg.embeddedCard.details.topItem && (
-                        <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                          <span className="text-[10px] text-[var(--text-muted)] block">Outfit Top</span>
-                          <p className="font-bold text-[var(--primary)] truncate">
-                            {msg.embeddedCard.details.topItem}
-                          </p>
-                        </div>
-                      )}
-                      <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-                        <span className="text-[10px] text-[var(--text-muted)] block">Remaining Budget</span>
-                        <p className="font-bold text-emerald-500">
-                          ₹{msg.embeddedCard.details.remainingBudget?.toLocaleString() || 0}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 4. ACTION CONFIRMATION CARD (For Write Operations) */}
-                {!isUser && msg.pendingAction && msg.pendingAction.status === "pending" && (
-                  <div className="p-4 rounded-2xl bg-[var(--primary-soft)] border border-[var(--primary)]/30 space-y-3">
-                    <div className="flex items-center gap-1.5 font-bold text-xs text-[var(--primary)]">
-                      <Zap className="w-4 h-4" />
-                      <span>{msg.pendingAction.title}</span>
-                    </div>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {msg.pendingAction.description}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => handleExecuteAction(msg.id, msg.pendingAction!)}
-                        isLoading={executingActionId === msg.pendingAction.id}
-                        leftIcon={<Check className="w-3.5 h-3.5" />}
-                        className="text-xs"
-                      >
-                        Confirm &amp; Save
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleCancelAction(msg.id)}
-                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Suggested Action Chips */}
-                {!isUser && msg.suggestedActions && msg.suggestedActions.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {msg.suggestedActions.map((action, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => handleActionClick(action)}
-                        className="px-3 py-1.5 rounded-xl bg-[var(--surface-soft)] hover:bg-[var(--primary-soft)] text-[var(--text-secondary)] hover:text-[var(--primary)] border border-[var(--border)] text-xs font-semibold transition-all cursor-pointer flex items-center gap-1"
-                      >
-                        <span>{action.label}</span>
-                        <ChevronRight className="w-3 h-3 opacity-60" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {isUser && (
-                <div className="w-8 h-8 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center flex-shrink-0 mt-1 shadow-sm font-bold text-xs">
-                  {user?.name?.[0] || "U"}
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {/* Thinking Indicator */}
-        {isThinking && (
-          <div className="flex gap-3 justify-start animate-fade-in">
-            <div className="w-8 h-8 rounded-xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center flex-shrink-0 mt-1 shadow-sm">
-              <Bot className="w-4 h-4" />
-            </div>
-            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-3xl rounded-bl-xs p-4 space-y-2 max-w-[75%] shadow-sm">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--primary)]">
-                <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                <span>OP AI is reasoning across your schedule and wardrobe...</span>
-              </div>
-              <div className="flex items-center gap-1.5 pt-1">
-                <div className="w-2 h-2 rounded-full bg-[var(--primary)] animate-bounce" />
-                <div className="w-2 h-2 rounded-full bg-[var(--primary)] animate-bounce [animation-delay:0.2s]" />
-                <div className="w-2 h-2 rounded-full bg-[var(--primary)] animate-bounce [animation-delay:0.4s]" />
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </div>
-
-      {/* Suggested Quick Prompts Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-2 flex-shrink-0 no-scrollbar">
-        {quickPrompts.map((prompt, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => handleSendMessage(prompt)}
-            disabled={isThinking}
-            className="px-3 py-1.5 rounded-full bg-[var(--surface)] hover:bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:text-[var(--primary)] border border-[var(--border)] text-xs font-medium whitespace-nowrap transition-all cursor-pointer flex-shrink-0 shadow-xs disabled:opacity-50"
+        <div className="flex flex-wrap items-center gap-2">
+          <OmniVoice speaking={voiceActive} />
+          <OmniIconButton
+            label={ttsEnabled ? "Disable voice output" : "Enable voice output"}
+            size="sm"
+            variant="secondary"
+            onClick={() => setTtsEnabled((v) => !v)}
           >
-            {prompt}
-          </button>
-        ))}
+            {ttsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </OmniIconButton>
+          <OmniButton
+            size="sm"
+            variant="tonal"
+            leftIcon={<Brain className="h-3.5 w-3.5" />}
+            onClick={() => setMemoryOpen(true)}
+          >
+            Memories ({memories.length})
+          </OmniButton>
+        </div>
       </div>
 
-      {/* Input Form */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSendMessage();
-        }}
-        className="flex items-center gap-2 border border-[var(--border)] rounded-3xl bg-[var(--surface)] p-2 shadow-md flex-shrink-0"
-      >
-        <input
-          ref={inputRef}
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Ask OP AI (e.g. 'What should I wear tomorrow?', 'Add ₹450 for lunch')..."
-          disabled={isThinking}
-          className="flex-1 px-4 py-2 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-hidden"
+      {!hasAuth ? (
+        <OmniStateBanner
+          kind="empty"
+          title="Sign in to use OP AI"
+          description="OP AI streams real processing events and executes tools strictly within your authenticated account."
         />
-        <button
-          type="submit"
-          disabled={!inputValue.trim() || isThinking}
-          className="p-3 rounded-2xl bg-[var(--primary)] text-white hover:opacity-90 disabled:opacity-40 transition-all cursor-pointer shadow-sm flex-shrink-0"
-          aria-label="Send query to OP AI"
-        >
-          <Send className="w-4 h-4" />
-        </button>
-      </form>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Conversation History Sidebar */}
+          <OmniCard className="space-y-3 lg:col-span-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--omni-text-secondary)]">
+                Conversations
+              </span>
+              <OmniButton
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setActiveConvId(null);
+                  setMessages([]);
+                }}
+              >
+                New
+              </OmniButton>
+            </div>
+            <div className="flex items-center gap-2 rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface-elevated)] px-3">
+              <Search className="h-3.5 w-3.5 text-[var(--omni-text-muted)]" />
+              <input
+                value={convSearch}
+                onChange={(e) => {
+                  setConvSearch(e.target.value);
+                  if (token) loadWorkspaceData(token, e.target.value);
+                }}
+                placeholder="Search threads..."
+                className="h-9 w-full bg-transparent text-xs focus:outline-none"
+              />
+            </div>
+            <div className="max-h-72 space-y-1 overflow-y-auto">
+              {conversations.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => loadConversation(c.id)}
+                  className={`w-full truncate rounded-[10px] px-3 py-2 text-left text-xs ${
+                    activeConvId === c.id
+                      ? "bg-[var(--omni-accent-soft)] font-semibold text-[var(--omni-accent-contrast)]"
+                      : "text-[var(--omni-text-secondary)] hover:bg-[var(--omni-surface-subtle)]"
+                  }`}
+                >
+                  {c.title}
+                </button>
+              ))}
+            </div>
+          </OmniCard>
+
+          {/* Main Streaming Chat Workspace */}
+          <OmniCard accent="violet" className="flex flex-col justify-between gap-4 lg:col-span-9 min-h-[480px]">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--omni-border-subtle)] pb-3 text-xs">
+                <span className="font-mono text-[var(--omni-text-muted)]">
+                  Pipeline Stage: <strong className="text-[var(--omni-text-primary)]">{stage}</strong>
+                </span>
+                <div className="w-48">
+                  <OmniConnect source="Intent" target="Tools" active={streaming} />
+                </div>
+              </div>
+
+              {error && <OmniStateBanner kind="error" title="OP AI Error" description={error} />}
+
+              <div className="max-h-[340px] space-y-3 overflow-y-auto pr-1">
+                {messages.length === 0 ? (
+                  <OmniStateBanner
+                    kind="empty"
+                    title="Ask OP AI anything across your ecosystem"
+                    description="Try: 'What should I wear today?', 'What is my budget remaining?', or 'Remind me to pack an umbrella'."
+                  />
+                ) : (
+                  messages.map((m) => (
+                    <div key={m.id} className="space-y-2">
+                      <OmniAIConversationBubble
+                        role={m.role}
+                        content={m.content}
+                        modelLabel={m.model_used}
+                      />
+                      {m.tool_execution && (
+                        <OmniToolExecutionCard
+                          toolName={m.tool_execution.tool_name}
+                          summary={`Execution status: ${m.tool_execution.status}`}
+                          status={m.tool_execution.status}
+                          onApprove={() => handleToolDecision(m.tool_execution!.id, "confirm")}
+                          onReject={() => handleToolDecision(m.tool_execution!.id, "reject")}
+                        />
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendPrompt(input);
+              }}
+              className="flex flex-wrap items-center gap-2 border-t border-[var(--omni-border-subtle)] pt-3"
+            >
+              <OmniIconButton
+                label="Voice input"
+                size="sm"
+                variant="secondary"
+                onClick={toggleVoiceInput}
+              >
+                {voiceActive ? <MicOff className="h-4 w-4 text-[#E99B62]" /> : <Mic className="h-4 w-4" />}
+              </OmniIconButton>
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Ask OP AI across wardrobe, finance, planning, mobility, or notes..."
+                className="omni-focus-ring h-11 flex-1 rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface)] px-3.5 text-sm"
+              />
+              {streaming ? (
+                <OmniButton
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  leftIcon={<Square className="h-3.5 w-3.5" />}
+                  onClick={() => abortRef.current?.abort()}
+                >
+                  Cancel
+                </OmniButton>
+              ) : (
+                <>
+                  {messages.length > 0 && (
+                    <OmniIconButton
+                      label="Regenerate last response"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+                        if (lastUser) sendPrompt(lastUser.content);
+                      }}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </OmniIconButton>
+                  )}
+                  <OmniButton type="submit" size="sm" variant="chromatic" leftIcon={<Send className="h-3.5 w-3.5" />}>
+                    Send
+                  </OmniButton>
+                </>
+              )}
+            </form>
+          </OmniCard>
+        </div>
+      )}
+
+      <OmniDrawer open={memoryOpen} onOpenChange={setMemoryOpen} title="User-Approved Memories">
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <OmniTextField
+                label="Add Memory"
+                value={newMemory}
+                onChange={(e) => setNewMemory(e.target.value)}
+                placeholder="e.g. Prefer breathable linen in summer"
+              />
+            </div>
+            <OmniButton size="sm" variant="primary" className="self-end" onClick={addMemory}>
+              Save
+            </OmniButton>
+          </div>
+          <div className="space-y-2">
+            {memories.map((m) => (
+              <div key={m.id} className="flex items-center justify-between rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface)] p-3 text-xs">
+                <span>{m.summary}</span>
+                <OmniIconButton label="Delete memory" size="sm" onClick={() => deleteMemory(m.id)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </OmniIconButton>
+              </div>
+            ))}
+          </div>
+        </div>
+      </OmniDrawer>
     </div>
   );
 }

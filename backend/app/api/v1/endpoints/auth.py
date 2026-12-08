@@ -1,8 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 import uuid
-from datetime import datetime
 from app.models.database import get_db
 from app.models.user import User, Profile, Preference
 from app.schemas.auth import UserCreate, UserLogin, Token, UserResponse

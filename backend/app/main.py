@@ -1,58 +1,102 @@
-import os
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse
+import time
+import uuid
 from contextlib import asynccontextmanager
-from app.core.config import settings
-from app.models.database import engine, Base
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
 from app.api.v1.api import api_router
+from app.core.cache import cache
+from app.core.config import settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import logger, request_id_ctx
+from app.db.session import engine
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+async def lifespan(_app: FastAPI):
+    logger.info("Starting %s (%s)", settings.PROJECT_NAME, settings.ENV)
     yield
+    await engine.dispose()
+    logger.info("Shutdown complete for %s", settings.PROJECT_NAME)
+
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    version="1.0.0",
-    description="OmniPresence Intelligent Presence Layer - Phase 1 Core API",
-    lifespan=lifespan
+    version=settings.VERSION,
+    description="omniXperience Modular Monolith API — Phase 0 Technical Foundation",
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
 )
+
+register_exception_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def request_tracing_and_security_headers(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    token = request_id_ctx.set(req_id)
+    start = time.perf_counter()
+    try:
+        response = await call_next(request)
+    finally:
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        request_id_ctx.reset(token)
+
+    response.headers["X-Request-ID"] = req_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    logger.info(
+        "%s %s -> %s (%.2fms)",
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    return response
+
+
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
-static_path = os.path.join(os.path.dirname(__file__), "static")
-if os.path.exists(static_path):
-    app.mount("/static", StaticFiles(directory=static_path), name="static")
 
-@app.get("/", response_class=HTMLResponse)
-@app.get("/app", response_class=HTMLResponse)
-async def serve_app():
-    index_file = os.path.join(static_path, "index.html")
-    if os.path.exists(index_file):
-        with open(index_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>OmniPresence API Server Running</h1><p><a href='/docs'>Swagger API Docs</a></p>")
-
-@app.get("/health")
-async def health_check():
+@app.get("/health", tags=["System"])
+async def health():
     return {
         "status": "healthy",
-        "service": "OmniPresence API",
-        "phase": "Phase 1 - Core Experience",
-        "version": "1.0.0"
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "env": settings.ENV,
     }
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+@app.get("/ready", tags=["System"])
+async def readiness():
+    db_ok = False
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception as exc:
+        logger.error("Readiness DB check failed: %s", exc)
+
+    cache_ok = await cache.ping()
+    status_code = 200 if (db_ok and cache_ok) else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "status": "ready" if status_code == 200 else "degraded",
+            "checks": {"database": db_ok, "cache": cache_ok},
+        },
+    )

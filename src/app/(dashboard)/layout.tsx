@@ -1,12 +1,12 @@
 "use client";
 
 import React from "react";
-import { AppShell } from "@/components/layout/AppShell";
+import { CommandShell } from "@/components/command-center/CommandShell";
 
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <AppShell>{children}</AppShell>;
+  return <CommandShell>{children}</CommandShell>;
 }

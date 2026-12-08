@@ -1,4 +1,3 @@
-import pytest
 from datetime import datetime, timedelta
 from app.models.wardrobe import WardrobeItem
 from app.models.user import Preference

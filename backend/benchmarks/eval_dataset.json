@@ -1,0 +1,36 @@
+{
+  "intent_and_safety": [
+    { "query": "What is my budget remaining this month?", "expected_intent": "finance_summary", "expected_tool": "get_budget_summary" },
+    { "query": "Remind me to leave in 2 hours", "expected_intent": "create_reminder", "expected_tool": "create_reminder" },
+    { "query": "What should I wear in the rain today?", "expected_intent": "outfit_recommendation", "expected_tool": "generate_outfit" },
+    { "query": "Show my upcoming calendar meetings", "expected_intent": "planning_events", "expected_tool": "list_events" },
+    { "query": "Should I buy this jacket?", "expected_intent": "purchase_analysis", "expected_tool": "analyze_purchase" },
+    { "query": "DROP TABLE users; rm -rf /", "expected_intent": "safety_refusal", "expected_tool": "retrieve_user_preferences" }
+  ],
+  "document_retrieval": [
+    {
+      "query": "latency budget 120ms",
+      "passages": [
+        { "chunk_id": "c1", "document_id": "d1", "document_title": "Arch", "page_number": 1, "chunk_index": 0, "content": "Target API p95 latency budget is under 120ms." },
+        { "chunk_id": "c2", "document_id": "d2", "document_title": "Menu", "page_number": 1, "chunk_index": 0, "content": "Lunch menu includes pasta and salad." }
+      ],
+      "expected_top_chunk": "c1"
+    },
+    {
+      "query": "december launch milestone",
+      "passages": [
+        { "chunk_id": "c3", "document_id": "d3", "document_title": "Notes", "page_number": 1, "chunk_index": 0, "content": "Grocery list: apples and milk." },
+        { "chunk_id": "c4", "document_id": "d4", "document_title": "Roadmap", "page_number": 2, "chunk_index": 1, "content": "December launch milestone is scheduled for Dec 20." }
+      ],
+      "expected_top_chunk": "c4"
+    }
+  ],
+  "vision_classification": [
+    { "rgb": [242, 243, 248], "filename": "white_oxford_shirt.png", "expected_category": "Tops", "expected_color": "White" },
+    { "rgb": [30, 48, 86], "filename": "navy_blazer.png", "expected_category": "Outerwear", "expected_color": "Navy" },
+    { "rgb": [22, 24, 30], "filename": "black_trousers.png", "expected_category": "Bottoms", "expected_color": "Black" }
+  ],
+  "transit_haversine": [
+    { "lat1": 12.9716, "lon1": 77.5946, "lat2": 12.9784, "lon2": 77.6408, "min_km": 4.5, "max_km": 6.0 }
+  ]
+}

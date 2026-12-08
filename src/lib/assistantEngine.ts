@@ -176,8 +176,8 @@ export class AssistantEngine {
       const rainProb = weather ? weather.precipitation : "Low";
       const temp = weather ? weather.temperature : 28;
 
-      let topPick = wardrobe.find((w) => (w.category || "").toLowerCase() === "tops") || wardrobe[0];
-      let bottomPick = wardrobe.find((w) => (w.category || "").toLowerCase() === "bottoms") || wardrobe[1];
+      const topPick = wardrobe.find((w) => (w.category || "").toLowerCase() === "tops") || wardrobe[0];
+      const bottomPick = wardrobe.find((w) => (w.category || "").toLowerCase() === "bottoms") || wardrobe[1];
 
       reply = `**Cross-Domain Intelligence Plan**:\n\n` +
         (nextEvent ? `📅 **Event**: **${nextEvent.title}** on ${nextEvent.date} at ${nextEvent.time} (${nextEvent.location})\n` : "") +
@@ -239,8 +239,8 @@ export class AssistantEngine {
         const wantsFormal = q.includes("formal") || (nextEvent && nextEvent.priority === "High");
 
         let tops = wardrobe.filter((w) => (w.category || "").toLowerCase() === "tops");
-        let bottoms = wardrobe.filter((w) => (w.category || "").toLowerCase() === "bottoms");
-        let shoes = wardrobe.filter((w) => (w.category || "").toLowerCase() === "shoes");
+        const bottoms = wardrobe.filter((w) => (w.category || "").toLowerCase() === "bottoms");
+        const shoes = wardrobe.filter((w) => (w.category || "").toLowerCase() === "shoes");
 
         if (wantsCasual) {
           const casualTops = tops.filter((t) => (t.occasion || []).some((o) => o.toLowerCase().includes("casual")) || (t.fit || "").toLowerCase().includes("oversized") || (t.fit || "").toLowerCase().includes("regular"));

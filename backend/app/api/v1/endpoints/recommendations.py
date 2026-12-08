@@ -2,10 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 import uuid
-from datetime import datetime
 from app.models.database import get_db
 from app.models.wardrobe import WardrobeItem
-from app.models.user import Preference, Profile
+from app.models.user import Preference
 from app.models.recommendation import Recommendation, RecommendationFeedback
 from app.schemas.recommendation import RecommendationRequest, RecommendationResponse, RecommendationFeedbackCreate, RecommendationFeedbackResponse
 from app.services.weather_service import weather_service

@@ -1,0 +1,227 @@
+/* ==========================================================================
+   OmniFluid — Chromatic Fusion Design Tokens
+   Default Theme: Chromatic Fusion Dark
+   Parity Theme:  Chromatic Fusion Light
+   ========================================================================== */
+
+:root,
+[data-omni-theme="dark"],
+.dark {
+  color-scheme: dark;
+
+  /* Official Brand Palette */
+  --cf-obsidian: #11131B;
+  --cf-graphite: #20232F;
+  --cf-violet: #7265E8;
+  --cf-copper: #E99B62;
+  --cf-teal: #268E82;
+  --cf-cobalt: #4275D9;
+  --cf-lavender: #C9C4E7;
+  --cf-olive: #D9DCC7;
+  --cf-pearl: #F4F3FA;
+
+  /* Semantic Surfaces */
+  --omni-canvas: #11131B;
+  --omni-surface: #171A24;
+  --omni-surface-elevated: #20232F;
+  --omni-surface-subtle: #272B3A;
+  --omni-surface-interactive: #2D3244;
+
+  /* Semantic Typography (WCAG 2.2 AA >= 4.5:1 on Obsidian/Graphite) */
+  --omni-text-primary: #F4F3FA;
+  --omni-text-secondary: #C9C4E7;
+  --omni-text-muted: #9A9EB5;
+  --omni-text-on-accent: #FFFFFF;
+
+  /* Borders & Hairlines */
+  --omni-border: rgba(201, 196, 231, 0.14);
+  --omni-border-strong: rgba(201, 196, 231, 0.28);
+  --omni-border-subtle: rgba(201, 196, 231, 0.08);
+
+  /* Accents (Default: Fusion Violet) */
+  --omni-accent: #7265E8;
+  --omni-accent-hover: #8377F0;
+  --omni-accent-soft: rgba(114, 101, 232, 0.18);
+  --omni-accent-contrast: #A99FF5;
+
+  --omni-copper: #E99B62;
+  --omni-copper-soft: rgba(233, 155, 98, 0.16);
+  --omni-teal: #268E82;
+  --omni-teal-soft: rgba(38, 142, 130, 0.18);
+  --omni-cobalt: #4275D9;
+  --omni-cobalt-soft: rgba(66, 117, 217, 0.18);
+  --omni-lavender: #C9C4E7;
+  --omni-olive: #D9DCC7;
+
+  /* Status Semantics (AA-compliant text on dark surfaces) */
+  --omni-success: #34B3A0;
+  --omni-success-soft: rgba(38, 142, 130, 0.18);
+  --omni-warning: #E99B62;
+  --omni-warning-soft: rgba(233, 155, 98, 0.18);
+  --omni-error: #F27474;
+  --omni-error-soft: rgba(242, 116, 116, 0.16);
+  --omni-info: #6B97EB;
+  --omni-info-soft: rgba(66, 117, 217, 0.18);
+
+  /* Focus Ring */
+  --omni-focus-ring: #A99FF5;
+
+  /* Radii (Strictly 12px - 18px for cards) */
+  --omni-radius-sm: 12px;
+  --omni-radius-md: 15px;
+  --omni-radius-lg: 18px;
+  --omni-radius-pill: 9999px;
+
+  /* Controlled Depth */
+  --omni-shadow-card: 0 2px 12px rgba(7, 8, 13, 0.32);
+  --omni-shadow-elevated: 0 12px 32px rgba(7, 8, 13, 0.55);
+
+  /* Density & Type Scale Defaults */
+  --omni-space-card: 20px;
+  --omni-space-gap: 16px;
+  --omni-font-scale: 1;
+  --omni-motion-duration: 220ms;
+}
+
+[data-omni-theme="light"],
+.light {
+  color-scheme: light;
+
+  --omni-canvas: #F4F3FA;
+  --omni-surface: #FFFFFF;
+  --omni-surface-elevated: #FAF9FE;
+  --omni-surface-subtle: #EAE8F4;
+  --omni-surface-interactive: #E2DFF0;
+
+  /* WCAG 2.2 AA >= 4.5:1 on Pearl/White */
+  --omni-text-primary: #11131B;
+  --omni-text-secondary: #3C4055;
+  --omni-text-muted: #5C6078;
+  --omni-text-on-accent: #FFFFFF;
+
+  --omni-border: rgba(17, 19, 27, 0.12);
+  --omni-border-strong: rgba(17, 19, 27, 0.24);
+  --omni-border-subtle: rgba(17, 19, 27, 0.06);
+
+  --omni-accent: #5C4FD6;
+  --omni-accent-hover: #4C3EC7;
+  --omni-accent-soft: rgba(114, 101, 232, 0.12);
+  --omni-accent-contrast: #5244CC;
+
+  --omni-copper: #C86F2D;
+  --omni-copper-soft: rgba(233, 155, 98, 0.18);
+  --omni-teal: #1D756A;
+  --omni-teal-soft: rgba(38, 142, 130, 0.14);
+  --omni-cobalt: #2D5EC2;
+  --omni-cobalt-soft: rgba(66, 117, 217, 0.14);
+  --omni-lavender: #6B62A8;
+  --omni-olive: #565B43;
+
+  --omni-success: #1B7267;
+  --omni-success-soft: rgba(38, 142, 130, 0.14);
+  --omni-warning: #B55E1E;
+  --omni-warning-soft: rgba(233, 155, 98, 0.20);
+  --omni-error: #C83737;
+  --omni-error-soft: rgba(200, 55, 55, 0.12);
+  --omni-info: #2D5EC2;
+  --omni-info-soft: rgba(66, 117, 217, 0.14);
+
+  --omni-focus-ring: #5244CC;
+
+  --omni-shadow-card: 0 2px 10px rgba(17, 19, 27, 0.05);
+  --omni-shadow-elevated: 0 12px 28px rgba(17, 19, 27, 0.10);
+}
+
+/* Accent Variants (OmniAdapt) */
+[data-omni-accent="solar-copper"] {
+  --omni-accent: #E99B62;
+  --omni-accent-hover: #F0AA77;
+  --omni-accent-soft: rgba(233, 155, 98, 0.18);
+  --omni-accent-contrast: #E99B62;
+}
+[data-omni-theme="light"][data-omni-accent="solar-copper"] {
+  --omni-accent: #B55E1E;
+  --omni-accent-hover: #9C4E15;
+  --omni-accent-contrast: #9C4E15;
+}
+
+[data-omni-accent="mineral-teal"] {
+  --omni-accent: #268E82;
+  --omni-accent-hover: #2FA396;
+  --omni-accent-soft: rgba(38, 142, 130, 0.18);
+  --omni-accent-contrast: #34B3A0;
+}
+[data-omni-theme="light"][data-omni-accent="mineral-teal"] {
+  --omni-accent: #1B7267;
+  --omni-accent-hover: #145B52;
+  --omni-accent-contrast: #145B52;
+}
+
+[data-omni-accent="electric-cobalt"] {
+  --omni-accent: #4275D9;
+  --omni-accent-hover: #5887E3;
+  --omni-accent-soft: rgba(66, 117, 217, 0.18);
+  --omni-accent-contrast: #6B97EB;
+}
+[data-omni-theme="light"][data-omni-accent="electric-cobalt"] {
+  --omni-accent: #2D5EC2;
+  --omni-accent-hover: #234CA3;
+  --omni-accent-contrast: #234CA3;
+}
+
+/* Density Variants (OmniAdapt) */
+[data-omni-density="compact"] {
+  --omni-space-card: 14px;
+  --omni-space-gap: 10px;
+}
+[data-omni-density="comfortable"] {
+  --omni-space-card: 20px;
+  --omni-space-gap: 16px;
+}
+[data-omni-density="spacious"] {
+  --omni-space-card: 28px;
+  --omni-space-gap: 22px;
+}
+
+/* Font Scale Variants (OmniAdapt) */
+[data-omni-font-scale="sm"] { --omni-font-scale: 0.92; }
+[data-omni-font-scale="base"] { --omni-font-scale: 1; }
+[data-omni-font-scale="lg"] { --omni-font-scale: 1.08; }
+
+/* Motion Intensity & Reduced Motion */
+[data-omni-motion="reduced"],
+[data-omni-motion="none"] {
+  --omni-motion-duration: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --omni-motion-duration: 0ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Sophisticated Chromatic Fusion Gradients */
+.omni-gradient-fusion {
+  background: linear-gradient(135deg, #7265E8 0%, #4275D9 52%, #268E82 100%);
+}
+.omni-gradient-warm {
+  background: linear-gradient(135deg, #7265E8 0%, #E99B62 100%);
+}
+.omni-gradient-surface {
+  background: radial-gradient(120% 120% at 0% 0%, rgba(114, 101, 232, 0.14) 0%, rgba(38, 142, 130, 0.06) 50%, transparent 100%);
+}
+
+/* Tabular Numerals Utility */
+.omni-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible Focus Ring */
+.omni-focus-ring:focus-visible {
+  outline: 2px solid var(--omni-focus-ring);
+  outline-offset: 2px;
+}

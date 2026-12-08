@@ -1,463 +1,1282 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/context/ToastContext";
-import { calendarService } from "@/services/calendarService";
-import { remindersService } from "@/services/remindersService";
-import { wardrobeService } from "@/services/wardrobeService";
-import { EventItem, EventCategory, EventPriority } from "@/types/events";
-import { WardrobeItem } from "@/types/wardrobe";
-import { ReminderItem } from "@/types/reminders";
-import { ReadinessEngine } from "@/lib/readinessEngine";
-import { getGoogleCalendarUrl, downloadIcsFile } from "@/lib/googleCalendar";
-import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
-import { Input } from "@/components/ui/Input";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   Calendar as CalendarIcon,
-  Plus,
-  Clock,
-  MapPin,
-  Sparkles,
   CheckCircle2,
-  AlertTriangle,
-  AlertCircle,
-  Train,
-  ChevronRight,
-  Filter,
-  Shirt,
-  CalendarCheck,
-  ExternalLink,
+  Circle,
+  Clock,
   Download,
+  FileText,
+  Globe,
+  ListTodo,
+  MapPin,
+  Plus,
+  Repeat,
+  Search,
+  Shirt,
+  Sparkles,
+  Train,
+  Trash2,
+  Upload,
+  Wallet,
 } from "lucide-react";
+import { omniApi } from "@/lib/api/client";
+import {
+  OmniBentoGrid,
+  OmniButton,
+  OmniCalendarStrip,
+  OmniCard,
+  OmniModal,
+  OmniProgressBar,
+  OmniSelect,
+  OmniStateBanner,
+  OmniTabs,
+  OmniTextField,
+  OmniTimeline,
+} from "@/components/omnifluid";
+import {
+  OmniConnect,
+  OmniCount,
+  OmniReveal,
+  OmniSuccess,
+} from "@/components/omnimotion";
 
-export default function CalendarPage() {
-  const { user } = useAuth();
-  const { success, error: toastError } = useToast();
+interface EventOut {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  location: string | null;
+  starts_at: string;
+  ends_at: string;
+  timezone_name: string;
+  recurrence_rule: string | null;
+  occasion_type: string | null;
+  dress_code: string | null;
+  readiness_score: number;
+}
 
-  const [events, setEvents] = useState<EventItem[]>([]);
-  const [wardrobe, setWardrobe] = useState<WardrobeItem[]>([]);
-  const [reminders, setReminders] = useState<ReminderItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+interface PrepareOut {
+  event_id: string;
+  dress_code: string | null;
+  outfit_suggestion: { items: string[]; explanation: string } | null;
+  remaining_budget_minor: number;
+  matching_documents: { id: string; title: string }[];
+  suggested_departure: string;
+  checklist: { id: string; label: string; is_checked: boolean }[];
+  readiness_score: number;
+}
 
-  // Filters: All, Today, Upcoming, Past
-  const [filterTab, setFilterTab] = useState<"all" | "today" | "upcoming" | "past">("all");
+interface TaskOut {
+  id: string;
+  user_id: string;
+  event_id: string | null;
+  parent_task_id: string | null;
+  title: string;
+  status: string;
+  priority: string;
+  due_at: string | null;
+  completed_at: string | null;
+}
+
+interface ReminderOut {
+  id: string;
+  event_id: string | null;
+  title: string;
+  remind_at: string;
+  status: string;
+}
+
+const TIMEZONES = [
+  { value: "UTC", label: "UTC" },
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (IST)" },
+  { value: "America/New_York", label: "America/New_York (ET)" },
+  { value: "Europe/London", label: "Europe/London (GMT/BST)" },
+  { value: "Asia/Tokyo", label: "Asia/Tokyo (JST)" },
+];
+
+export default function OmniPlanCalendarPage() {
+  const qc = useQueryClient();
+  const [hasAuth, setHasAuth] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const apiBase = (
+    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1"
+  ).replace(/\/+$/, "");
+
+  const [tz, setTz] = useState("Asia/Kolkata");
+  const [searchQ, setSearchQ] = useState("");
+  const [selectedDayKey, setSelectedDayKey] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Create Event Modal
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
-  const [time, setTime] = useState("10:00");
-  const [location, setLocation] = useState("");
-  const [originLocation, setOriginLocation] = useState("Tambaram");
-  const [type, setType] = useState<EventCategory>("Presentation");
-  const [priority, setPriority] = useState<EventPriority>("High");
-  const [notes, setNotes] = useState("");
-  const [syncToGoogleCalendar, setSyncToGoogleCalendar] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [evTitle, setEvTitle] = useState("");
+  const [evDescription, setEvDescription] = useState("");
+  const [evLocation, setEvLocation] = useState("");
+  const [evDate, setEvDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [evStartTime, setEvStartTime] = useState("10:00");
+  const [evEndTime, setEvEndTime] = useState("11:00");
+  const [evRecurrence, setEvRecurrence] = useState("");
+  const [evOccasion, setEvOccasion] = useState("work");
 
-  const loadData = async () => {
-    try {
-      setIsLoading(true);
-      const [evList, wList, rList] = await Promise.all([
-        calendarService.getEvents(),
-        wardrobeService.getItems(),
-        remindersService.getReminders(),
-      ]);
-      setEvents(evList);
-      setWardrobe(wList);
-      setReminders(rList);
-    } catch (err: any) {
-      toastError("Load Error", err.message || "Failed to load calendar events");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // Preparation workspace
+  const [prepData, setPrepData] = useState<PrepareOut | null>(null);
+  const [prepEventTitle, setPrepEventTitle] = useState<string>("");
+  const [occurrences, setOccurrences] = useState<
+    { occurrence: number; starts_at: string; ends_at: string }[]
+  >([]);
 
-  useEffect(() => {
-    loadData();
-  }, [user]);
-
-  const handleCreateEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !date || !time) {
-      toastError("Missing Fields", "Please provide a title, date, and time.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const created = await calendarService.createEvent({
-        title: title.trim(),
-        date,
-        time,
-        location: location.trim() || "Main Venue",
-        originLocation: originLocation.trim() || "Tambaram",
-        type,
-        priority,
-        notes: notes.trim(),
-      });
-
-      success("Event Created", `"${title}" added with auto-generated preparation timeline.`);
-      setIsCreateOpen(false);
-
-      if (syncToGoogleCalendar) {
-        const gcalUrl = getGoogleCalendarUrl(created);
-        window.open(gcalUrl, "_blank", "noopener,noreferrer");
-      }
-
-      // Reset form
-      setTitle("");
-      setLocation("");
-      setNotes("");
-      loadData();
-    } catch (err: any) {
-      toastError("Creation Failed", err.message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const todayStr = new Date().toISOString().split("T")[0];
-
-  const filteredEvents = events.filter((e) => {
-    if (filterTab === "today") return e.date === todayStr;
-    if (filterTab === "upcoming") return e.date >= todayStr;
-    if (filterTab === "past") return e.date < todayStr;
-    return true;
+  // Tasks & Reminders forms
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskPriority, setTaskPriority] = useState("medium");
+  const [parentTaskId, setParentTaskId] = useState("");
+  const [remTitle, setRemTitle] = useState("");
+  const [remAt, setRemAt] = useState(() => {
+    const d = new Date(Date.now() + 3600_000);
+    return d.toISOString().slice(0, 16);
   });
 
-  return (
-    <div className="space-y-8 animate-fade-in max-w-6xl pb-16">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-primary)] tracking-tight">
-              Schedule &amp; Event Preparation
-            </h1>
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20">
-              Google Calendar Ready
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const tok = localStorage.getItem("omnixperience_access_token");
+    if (tok) {
+      omniApi.setAccessToken(tok);
+      setToken(tok);
+      setHasAuth(true);
+    }
+  }, []);
+
+  const authHeaders = useMemo(
+    () => ({ Authorization: `Bearer ${token}` }),
+    [token]
+  );
+
+  const eventsQ = useQuery({
+    queryKey: ["planning", "events", searchQ, tz],
+    queryFn: async () => {
+      const params = new URLSearchParams({ tz, page_size: "50" });
+      if (searchQ.trim()) params.set("q", searchQ.trim());
+      const res = await fetch(`${apiBase}/planning/events?${params.toString()}`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to load events");
+      return (await res.json()) as { data: EventOut[] };
+    },
+    enabled: hasAuth && Boolean(token),
+  });
+
+  const tasksQ = useQuery({
+    queryKey: ["planning", "tasks"],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/planning/tasks`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to load tasks");
+      return (await res.json()) as { data: TaskOut[] };
+    },
+    enabled: hasAuth && Boolean(token),
+  });
+
+  const remindersQ = useQuery({
+    queryKey: ["planning", "reminders"],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/planning/reminders`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to load reminders");
+      return (await res.json()) as { data: ReminderOut[] };
+    },
+    enabled: hasAuth && Boolean(token),
+  });
+
+  const createEventM = useMutation({
+    mutationFn: async () => {
+      const startsAt = new Date(`${evDate}T${evStartTime}:00`).toISOString();
+      const endsAt = new Date(`${evDate}T${evEndTime}:00`).toISOString();
+      const res = await fetch(`${apiBase}/planning/events`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: evTitle.trim(),
+          description: evDescription.trim() || null,
+          location: evLocation.trim() || null,
+          starts_at: startsAt,
+          ends_at: endsAt,
+          timezone_name: tz,
+          recurrence_rule: evRecurrence || null,
+          occasion_type: evOccasion || null,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to create event");
+      return (await res.json()) as { data: EventOut };
+    },
+    onSuccess: () => {
+      setEvTitle("");
+      setEvDescription("");
+      setEvLocation("");
+      setEvRecurrence("");
+      setCreateOpen(false);
+      setStatusMessage("Event created.");
+      qc.invalidateQueries({ queryKey: ["planning", "events"] });
+    },
+  });
+
+  const deleteEventM = useMutation({
+    mutationFn: async (eventId: string) => {
+      const res = await fetch(`${apiBase}/planning/events/${eventId}`, {
+        method: "DELETE",
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to delete event");
+    },
+    onSuccess: (_, eventId) => {
+      if (prepData?.event_id === eventId) setPrepData(null);
+      qc.invalidateQueries({ queryKey: ["planning", "events"] });
+    },
+  });
+
+  const prepareEventM = useMutation({
+    mutationFn: async (ev: EventOut) => {
+      const res = await fetch(`${apiBase}/planning/events/${ev.id}/prepare`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to prepare event");
+      const occRes = await fetch(
+        `${apiBase}/planning/events/${ev.id}/occurrences?count=4`,
+        { headers: authHeaders }
+      );
+      const occJson = occRes.ok ? await occRes.json() : { data: [] };
+      return {
+        prep: ((await res.json()) as { data: PrepareOut }).data,
+        occ: occJson.data || [],
+        title: ev.title,
+      };
+    },
+    onSuccess: ({ prep, occ, title }) => {
+      setPrepData(prep);
+      setPrepEventTitle(title);
+      setOccurrences(occ);
+      qc.invalidateQueries({ queryKey: ["planning", "events"] });
+    },
+  });
+
+  const toggleChecklistM = useMutation({
+    mutationFn: async ({
+      itemId,
+      isChecked,
+    }: {
+      itemId: string;
+      isChecked: boolean;
+    }) => {
+      const res = await fetch(
+        `${apiBase}/planning/checklist-items/${itemId}?is_checked=${isChecked}`,
+        { method: "PATCH", headers: authHeaders }
+      );
+      if (!res.ok) throw new Error("Failed to update checklist item");
+      return (await res.json()) as {
+        data: { id: string; is_checked: boolean; readiness_score: number };
+      };
+    },
+    onSuccess: ({ data }) => {
+      setPrepData((prev) =>
+        prev
+          ? {
+              ...prev,
+              readiness_score: data.readiness_score,
+              checklist: prev.checklist.map((c) =>
+                c.id === data.id ? { ...c, is_checked: data.is_checked } : c
+              ),
+            }
+          : null
+      );
+      qc.invalidateQueries({ queryKey: ["planning", "events"] });
+    },
+  });
+
+  const createTaskM = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`${apiBase}/planning/tasks`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: taskTitle.trim(),
+          priority: taskPriority,
+          parent_task_id: parentTaskId || null,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to create task");
+      return res.json();
+    },
+    onSuccess: () => {
+      setTaskTitle("");
+      setParentTaskId("");
+      qc.invalidateQueries({ queryKey: ["planning", "tasks"] });
+    },
+  });
+
+  const toggleTaskM = useMutation({
+    mutationFn: async (task: TaskOut) => {
+      const nextStatus = task.status === "done" ? "todo" : "done";
+      const res = await fetch(`${apiBase}/planning/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) throw new Error("Failed to update task");
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["planning", "tasks"] });
+    },
+  });
+
+  const deleteTaskM = useMutation({
+    mutationFn: async (taskId: string) => {
+      const res = await fetch(`${apiBase}/planning/tasks/${taskId}`, {
+        method: "DELETE",
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error("Failed to delete task");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["planning", "tasks"] });
+    },
+  });
+
+  const createReminderM = useMutation({
+    mutationFn: async (payload: {
+      title: string;
+      remind_at: string;
+      event_id?: string | null;
+    }) => {
+      const res = await fetch(`${apiBase}/planning/reminders`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Failed to create reminder");
+      return res.json();
+    },
+    onSuccess: () => {
+      setRemTitle("");
+      setStatusMessage("Reminder scheduled.");
+      qc.invalidateQueries({ queryKey: ["planning", "reminders"] });
+    },
+  });
+
+  const handleExportIcs = async () => {
+    const res = await fetch(`${apiBase}/planning/events/export.ics`, {
+      headers: authHeaders,
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "omniplan.ics";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportIcs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${apiBase}/planning/events/import.ics`, {
+      method: "POST",
+      headers: authHeaders,
+      body: fd,
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { data: { imported: number } };
+      setStatusMessage(`Imported ${json.data.imported} calendar event(s).`);
+      qc.invalidateQueries({ queryKey: ["planning", "events"] });
+    }
+    e.target.value = "";
+  };
+
+  const events = eventsQ.data?.data ?? [];
+  const tasks = tasksQ.data?.data ?? [];
+  const reminders = remindersQ.data?.data ?? [];
+
+  const weekDays = useMemo(() => {
+    const today = new Date();
+    const out: { key: string; weekday: string; dateNum: string; hasEvent: boolean }[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + i);
+      const key = d.toISOString().slice(0, 10);
+      out.push({
+        key,
+        weekday: d.toLocaleDateString("en-US", { weekday: "short" }),
+        dateNum: String(d.getDate()),
+        hasEvent: events.some((ev) => ev.starts_at.slice(0, 10) === key),
+      });
+    }
+    return out;
+  }, [events]);
+
+  const monthCells = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    return Array.from({ length: totalDays }, (_, idx) => {
+      const day = idx + 1;
+      const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      return {
+        key,
+        day,
+        dayEvents: events.filter((ev) => ev.starts_at.slice(0, 10) === key),
+      };
+    });
+  }, [events]);
+
+  const dayEvents = useMemo(
+    () => events.filter((ev) => ev.starts_at.slice(0, 10) === selectedDayKey),
+    [events, selectedDayKey]
+  );
+
+  const rootTasks = useMemo(
+    () => tasks.filter((t) => !t.parent_task_id),
+    [tasks]
+  );
+
+  const subtasksByParent = useMemo(() => {
+    const map: Record<string, TaskOut[]> = {};
+    for (const t of tasks) {
+      if (t.parent_task_id) {
+        map[t.parent_task_id] = map[t.parent_task_id] || [];
+        map[t.parent_task_id].push(t);
+      }
+    }
+    return map;
+  }, [tasks]);
+
+  const formatTime = (iso: string) =>
+    new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  const renderEventRow = (ev: EventOut) => (
+    <div
+      key={ev.id}
+      className="flex flex-col gap-3 rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface)] p-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-display text-sm font-bold text-[var(--omni-text-primary)]">
+            {ev.title}
+          </span>
+          {ev.recurrence_rule && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--omni-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--omni-accent-contrast)]">
+              <Repeat className="h-3 w-3" />
+              {ev.recurrence_rule}
             </span>
+          )}
+          {ev.occasion_type && (
+            <span className="rounded-full border border-[var(--omni-border)] px-2 py-0.5 text-[10px] text-[var(--omni-text-muted)]">
+              {ev.occasion_type}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--omni-text-secondary)]">
+          <span className="omni-tabular inline-flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5 text-[#7265E8]" />
+            {ev.starts_at.slice(0, 10)} · {formatTime(ev.starts_at)} –{" "}
+            {formatTime(ev.ends_at)} ({ev.timezone_name})
+          </span>
+          {ev.location && (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 text-[#268E82]" />
+              {ev.location}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3 pt-1">
+          <div className="w-32">
+            <OmniProgressBar
+              value={ev.readiness_score}
+              max={100}
+              label={`Readiness ${ev.readiness_score}%`}
+            />
           </div>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-            Personal calendar intelligence connecting outfits, smart transit departure, and Google Calendar sync.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => setIsCreateOpen(true)}
-            leftIcon={<Plus className="w-4 h-4" />}
-          >
-            Create Event
-          </Button>
+          <span className="omni-tabular text-[11px] font-medium text-[var(--omni-text-muted)]">
+            {ev.readiness_score}% ready
+          </span>
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-2">
-        {[
-          { id: "all", label: `All Events (${events.length})` },
-          {
-            id: "today",
-            label: `Today (${events.filter((e) => e.date === todayStr).length})`,
-          },
-          {
-            id: "upcoming",
-            label: `Upcoming (${events.filter((e) => e.date >= todayStr).length})`,
-          },
-          {
-            id: "past",
-            label: `Past (${events.filter((e) => e.date < todayStr).length})`,
-          },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilterTab(tab.id as any)}
-            className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              filterTab === tab.id
-                ? "bg-[var(--primary)] text-white shadow-md"
-                : "bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-soft)] border border-[var(--border)]"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="flex shrink-0 items-center gap-2">
+        <OmniButton
+          size="sm"
+          variant="secondary"
+          onClick={() => prepareEventM.mutate(ev)}
+          disabled={prepareEventM.isPending}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          Prepare
+        </OmniButton>
+        <OmniButton
+          size="sm"
+          variant="ghost"
+          aria-label={`Delete ${ev.title}`}
+          onClick={() => deleteEventM.mutate(ev.id)}
+        >
+          <Trash2 className="h-3.5 w-3.5 text-[#E99B62]" />
+        </OmniButton>
       </div>
+    </div>
+  );
 
-      {/* Event Cards Grid */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-64 rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-6 space-y-4"
-            >
-              <div className="w-1/2 h-5 rounded-full bg-[var(--surface-soft)]" />
-              <div className="w-3/4 h-4 rounded-full bg-[var(--surface-soft)]" />
-              <div className="w-full h-24 rounded-2xl bg-[var(--surface-soft)]" />
+  if (!hasAuth) {
+    return (
+      <div className="mx-auto max-w-5xl p-6">
+        <OmniStateBanner
+          kind="empty"
+          title="Sign in required"
+          description="Sign in to access your OmniPlan calendar, cross-module event preparation, and task lists."
+          actionLabel="Sign In"
+          onAction={() => {
+            window.location.href = "/login";
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+      <OmniReveal>
+        <header className="flex flex-col gap-4 rounded-[20px] border border-[var(--omni-border)] bg-[var(--omni-surface)] p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7265E8]">
+              OmniPlan · Living Timeline
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-bold text-[var(--omni-text-primary)]">
+              Calendar, Tasks & Cross-Module Preparation
+            </h1>
+            <p className="mt-1 text-xs text-[var(--omni-text-secondary)]">
+              Deterministic timezone scheduling, `.ics` portability, and OmniLink preparation across Wardrobe, Finance, Memory, and Transit.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5">
+              <Globe className="h-4 w-4 text-[var(--omni-text-muted)]" />
+              <OmniSelect
+                label="Display timezone"
+                value={tz}
+                onValueChange={setTz}
+                options={TIMEZONES}
+              />
             </div>
-          ))}
-        </div>
-      ) : filteredEvents.length === 0 ? (
-        <div className="text-center py-16 p-8 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--text-muted)]">
-            <CalendarCheck className="w-8 h-8" />
+            <OmniButton variant="secondary" size="sm" onClick={handleExportIcs}>
+              <Download className="h-3.5 w-3.5" />
+              Export .ics
+            </OmniButton>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".ics,text/calendar"
+              className="hidden"
+              onChange={handleImportIcs}
+            />
+            <OmniButton
+              variant="secondary"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import .ics
+            </OmniButton>
+            <OmniButton size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              New Event
+            </OmniButton>
           </div>
-          <h3 className="text-lg font-bold text-[var(--text-primary)]">
-            No events found in this view
-          </h3>
-          <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-            Create a scheduled event to let OP AI recommend matching outfits, transit departure times, and preparation timelines.
-          </p>
-          <div className="pt-2">
-            <Button variant="outline" size="sm" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="w-4 h-4 mr-1.5" /> Create an Event
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredEvents.map((ev) => {
-            const readiness = ReadinessEngine.calculateEventReadiness(ev, wardrobe, reminders);
-            const isToday = ev.date === todayStr;
+        </header>
+      </OmniReveal>
 
-            return (
-              <div
-                key={ev.id}
-                className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--primary)] shadow-[var(--shadow-card)] hover:shadow-xl transition-all duration-300 p-6 flex flex-col justify-between group relative overflow-hidden"
-              >
-                {/* Header Badge */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                        ev.type === "Wedding"
-                          ? "bg-purple-500/10 text-purple-500 border border-purple-500/20"
-                          : ev.type === "Presentation"
-                          ? "bg-blue-500/10 text-blue-500 border border-blue-500/20"
-                          : ev.type === "Job Interview"
-                          ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                          : "bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20"
-                      }`}
-                    >
-                      {ev.type}
-                    </span>
-
-                    {/* Readiness Status Tag */}
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        readiness.status === "READY"
-                          ? "bg-green-500/10 text-green-500 border border-green-500/20"
-                          : readiness.status === "ALMOST READY"
-                          ? "bg-amber-500/10 text-amber-500 border border-amber-500/20"
-                          : "bg-rose-500/10 text-rose-500 border border-rose-500/20"
-                      }`}
-                    >
-                      {readiness.status === "READY" ? (
-                        <CheckCircle2 className="w-3 h-3" />
-                      ) : (
-                        <AlertTriangle className="w-3 h-3" />
-                      )}
-                      {readiness.score}% {readiness.status}
-                    </span>
-                  </div>
-
-                  <div>
-                    <Link href={`/calendar/${ev.id}`}>
-                      <h3 className="text-lg font-bold text-[var(--text-primary)] group-hover:text-[var(--primary)] transition-colors line-clamp-1">
-                        {ev.title}
-                      </h3>
-                    </Link>
-                    <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1.5">
-                      <span className="flex items-center gap-1 font-mono font-medium">
-                        <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                        {ev.date} at {ev.time}
-                      </span>
-                      {isToday && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-600 font-bold text-[10px]">
-                          TODAY
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Venue */}
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                    <MapPin className="w-3.5 h-3.5 text-[var(--primary)] flex-shrink-0" />
-                    <span className="truncate">{ev.location}</span>
-                  </div>
-
-                  {/* Planned Outfit or Notes Preview */}
-                  <div className="p-3 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-1 text-xs">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--text-primary)]">
-                      <span className="flex items-center gap-1">
-                        <Shirt className="w-3.5 h-3.5 text-[var(--primary)]" />
-                        Outfit Planned
-                      </span>
-                      <span className="text-[var(--text-muted)] font-normal">
-                        {ev.plannedOutfit?.topItemName ? "Configured" : "Auto-Suggested"}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                      {ev.plannedOutfit?.topItemName || ev.dressCode || "Navy Formal / Smart Casual"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Card Actions: Google Calendar & Details */}
-                <div className="pt-4 mt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                  <a
-                    href={getGoogleCalendarUrl(ev)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--surface-soft)] hover:bg-[var(--primary-soft)] text-[var(--text-secondary)] hover:text-[var(--primary)] border border-[var(--border)] text-[11px] font-bold transition-all"
-                    title="Add to Google Calendar"
-                  >
-                    <span>Google Cal</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-
-                  <Link
-                    href={`/calendar/${ev.id}`}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:underline"
-                  >
-                    <span>Details &amp; Transit</span>
-                    <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                  </Link>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {statusMessage && (
+        <OmniStateBanner
+          kind="success"
+          title={statusMessage}
+          description="Changes synced with your OmniPlan workspace."
+        />
       )}
 
-      {/* CREATE EVENT MODAL */}
-      <Modal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        title="Create Scheduled Event"
-        size="lg"
-      >
-        <form onSubmit={handleCreateEvent} className="space-y-4">
-          <Input
-            label="Event Title *"
-            placeholder="e.g. College Presentation, Wedding Reception, TCS Interview"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
+      {/* Search + KPI strip */}
+      <OmniBentoGrid>
+        <OmniCard accent="violet" className="md:col-span-4 space-y-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+            Scheduled · Events
+          </p>
+          <div className="text-2xl text-[var(--omni-text-primary)]">
+            <OmniCount value={events.length} />
+          </div>
+        </OmniCard>
+        <OmniCard accent="teal" className="md:col-span-4 space-y-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+            Execution · Open Tasks
+          </p>
+          <div className="text-2xl text-[var(--omni-text-primary)]">
+            <OmniCount value={tasks.filter((t) => t.status !== "done").length} />
+          </div>
+        </OmniCard>
+        <OmniCard className="md:col-span-4 space-y-2">
+          <div className="relative">
+            <OmniTextField
+              label="Search Events"
+              placeholder="Search title, location, occasion..."
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+            />
+          </div>
+        </OmniCard>
+      </OmniBentoGrid>
+
+      {/* Main Calendar Views */}
+      <OmniCard className="space-y-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+            Day · Week · Month · Agenda
+          </p>
+          <h2 className="font-display text-lg font-bold text-[var(--omni-text-primary)]">
+            Schedule & Views
+          </h2>
+        </div>
+        <OmniCalendarStrip
+          days={weekDays}
+          initialSelected={selectedDayKey}
+          onSelect={(k) => setSelectedDayKey(k)}
+        />
+
+        <div className="pt-2">
+          <OmniTabs
+            variant="segmented"
+            defaultValue="agenda"
+            items={[
+              {
+                value: "day",
+                label: "Day",
+                badge: dayEvents.length,
+                content:
+                  dayEvents.length === 0 ? (
+                    <p className="py-4 text-xs text-[var(--omni-text-muted)]">
+                      No events scheduled for {selectedDayKey}.
+                    </p>
+                  ) : (
+                    <div className="space-y-4 pt-2">
+                      <OmniTimeline
+                        entries={dayEvents.map((ev) => ({
+                          id: ev.id,
+                          time: `${formatTime(ev.starts_at)} – ${formatTime(ev.ends_at)}`,
+                          title: ev.title,
+                          category: ev.location || ev.occasion_type || "Event",
+                          accent: "violet",
+                        }))}
+                      />
+                      <div className="space-y-3">{dayEvents.map(renderEventRow)}</div>
+                    </div>
+                  ),
+              },
+              {
+                value: "week",
+                label: "Week",
+                badge: weekDays.reduce(
+                  (acc, d) =>
+                    acc + events.filter((e) => e.starts_at.slice(0, 10) === d.key).length,
+                  0
+                ),
+                content: (
+                  <div className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-7">
+                    {weekDays.map((d) => {
+                      const items = events.filter(
+                        (e) => e.starts_at.slice(0, 10) === d.key
+                      );
+                      return (
+                        <div
+                          key={d.key}
+                          className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3"
+                        >
+                          <p className="text-[11px] font-semibold uppercase text-[var(--omni-text-muted)]">
+                            {d.weekday} {d.dateNum}
+                          </p>
+                          <div className="mt-2 space-y-1.5">
+                            {items.length === 0 ? (
+                              <p className="text-[11px] text-[var(--omni-text-muted)]">
+                                Clear
+                              </p>
+                            ) : (
+                              items.map((ev) => (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => prepareEventM.mutate(ev)}
+                                  className="omni-focus-ring block w-full rounded-[9px] bg-[var(--omni-surface)] p-2 text-left text-[11px] hover:border hover:border-[#7265E8]"
+                                >
+                                  <p className="truncate font-semibold text-[var(--omni-text-primary)]">
+                                    {ev.title}
+                                  </p>
+                                  <p className="omni-tabular text-[10px] text-[var(--omni-text-muted)]">
+                                    {formatTime(ev.starts_at)}
+                                  </p>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ),
+              },
+              {
+                value: "month",
+                label: "Month",
+                content: (
+                  <div className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-4 md:grid-cols-7">
+                    {monthCells.map((cell) => (
+                      <div
+                        key={cell.key}
+                        className="min-h-[76px] rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-2"
+                      >
+                        <span className="omni-tabular text-[11px] font-semibold text-[var(--omni-text-muted)]">
+                          {cell.day}
+                        </span>
+                        <div className="mt-1 space-y-1">
+                          {cell.dayEvents.slice(0, 2).map((ev) => (
+                            <div
+                              key={ev.id}
+                              className="truncate rounded bg-[var(--omni-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--omni-accent-contrast)]"
+                            >
+                              {ev.title}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ),
+              },
+              {
+                value: "agenda",
+                label: "Agenda",
+                badge: events.length,
+                content:
+                  events.length === 0 ? (
+                    <p className="py-4 text-xs text-[var(--omni-text-muted)]">
+                      No events found. Create one or import an `.ics` file.
+                    </p>
+                  ) : (
+                    <div className="space-y-3 pt-2">
+                      {events.map(renderEventRow)}
+                    </div>
+                  ),
+              },
+            ]}
           />
+        </div>
+      </OmniCard>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Date *"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-            <Input
-              label="Time *"
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              required
-            />
+      {/* Expandable Event Preparation Workspace */}
+      {prepData && (
+        <OmniCard
+          accent="violet"
+          elevated
+          className="space-y-4 border-[#7265E8]/40"
+        >
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7265E8]">
+              OmniLink Cross-Module Intelligence
+            </p>
+            <h2 className="font-display text-lg font-bold text-[var(--omni-text-primary)]">
+              Event Preparation · {prepEventTitle}
+            </h2>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Destination Venue / Location *"
-              placeholder="e.g. Main Auditorium, Nungambakkam Hall"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              required
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <OmniConnect
+              source="OmniPlan"
+              target="OmniCloset · Finance · Memory · Transit"
+              active={prepareEventM.isPending}
             />
-            <Input
-              label="Starting Departure Origin"
-              placeholder="e.g. Tambaram, Guindy, Home"
-              value={originLocation}
-              onChange={(e) => setOriginLocation(e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                Occasion / Category
-              </label>
-              <select
-                value={type}
-                onChange={(e) => setType(e.target.value as EventCategory)}
-                className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text-primary)]"
-              >
-                <option value="Presentation">Presentation</option>
-                <option value="Wedding">Wedding</option>
-                <option value="Job Interview">Job Interview</option>
-                <option value="Meeting">Meeting</option>
-                <option value="Dinner">Dinner</option>
-                <option value="Date">Date</option>
-                <option value="Party">Party</option>
-                <option value="Travel">Travel</option>
-                <option value="Casual Outing">Casual Outing</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                Priority
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as EventPriority)}
-                className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text-primary)]"
-              >
-                <option value="High">High Priority</option>
-                <option value="Medium">Medium</option>
-                <option value="Low">Low</option>
-              </select>
-            </div>
-          </div>
-
-          <Input
-            label="Dress Code / Special Notes"
-            placeholder="e.g. Bring laptop, strictly formal attire required"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-
-          {/* Google Calendar Sync Checkbox */}
-          <div className="p-3.5 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border)] flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CalendarIcon className="w-4 h-4 text-[var(--primary)]" />
-              <span className="text-xs font-semibold text-[var(--text-primary)]">
-                Sync to Google Calendar upon creation
+            <div className="flex items-center gap-3">
+              {prepData.readiness_score >= 80 && (
+                <OmniSuccess
+                  active={true}
+                  label={`Ready (${prepData.readiness_score}%)`}
+                />
+              )}
+              <span className="omni-tabular text-xs font-semibold text-[var(--omni-text-primary)]">
+                Readiness: {prepData.readiness_score}%
               </span>
             </div>
-            <input
-              type="checkbox"
-              checked={syncToGoogleCalendar}
-              onChange={(e) => setSyncToGoogleCalendar(e.target.checked)}
-              className="w-4 h-4 accent-[var(--primary)] cursor-pointer"
-            />
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-subtle)]">
-            <Button variant="outline" type="button" onClick={() => setIsCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" isLoading={isSubmitting}>
-              Save &amp; Generate Timeline
-            </Button>
+          <OmniProgressBar
+            value={prepData.readiness_score}
+            max={100}
+            label="Preparation readiness"
+          />
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--omni-text-primary)]">
+                <Shirt className="h-4 w-4 text-[#7265E8]" />
+                Wardrobe & Dress Code
+              </div>
+              <p className="mt-1 text-[11px] uppercase text-[var(--omni-text-muted)]">
+                {prepData.dress_code || "smart-casual"}
+              </p>
+              {prepData.outfit_suggestion ? (
+                <>
+                  <p className="mt-2 text-xs font-medium text-[var(--omni-text-primary)]">
+                    {prepData.outfit_suggestion.items.join(" + ")}
+                  </p>
+                  <p className="mt-1 text-[11px] text-[var(--omni-text-secondary)]">
+                    {prepData.outfit_suggestion.explanation}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-[11px] text-[var(--omni-text-muted)]">
+                  Add garments in OmniCloset for outfit matching.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--omni-text-primary)]">
+                <Wallet className="h-4 w-4 text-[#268E82]" />
+                Budget Context
+              </div>
+              <p className="omni-tabular mt-2 font-display text-lg font-bold text-[var(--omni-text-primary)]">
+                ₹{(prepData.remaining_budget_minor / 100).toLocaleString()}
+              </p>
+              <p className="text-[11px] text-[var(--omni-text-muted)]">
+                Remaining monthly budget from OmniFinance
+              </p>
+            </div>
+
+            <div className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--omni-text-primary)]">
+                <FileText className="h-4 w-4 text-[#4275D9]" />
+                Linked Documents
+              </div>
+              {prepData.matching_documents.length === 0 ? (
+                <p className="mt-2 text-[11px] text-[var(--omni-text-muted)]">
+                  No matching documents found in OmniMemory.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1 text-xs text-[var(--omni-text-primary)]">
+                  {prepData.matching_documents.map((doc) => (
+                    <li key={doc.id} className="truncate">
+                      • {doc.title}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--omni-text-primary)]">
+                <Train className="h-4 w-4 text-[#E99B62]" />
+                Departure Window
+              </div>
+              <p className="omni-tabular mt-2 text-xs font-semibold text-[var(--omni-text-primary)]">
+                {new Date(prepData.suggested_departure).toLocaleString()}
+              </p>
+              <OmniButton
+                size="sm"
+                variant="secondary"
+                className="mt-2"
+                onClick={() =>
+                  createReminderM.mutate({
+                    title: `Depart for ${prepEventTitle}`,
+                    remind_at: prepData.suggested_departure,
+                    event_id: prepData.event_id,
+                  })
+                }
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Authorize Departure Reminder
+              </OmniButton>
+            </div>
           </div>
-        </form>
-      </Modal>
+
+          {/* Checklist */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+              Preparation Checklist (Review & Toggle)
+            </h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {prepData.checklist.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    toggleChecklistM.mutate({
+                      itemId: item.id,
+                      isChecked: !item.is_checked,
+                    })
+                  }
+                  className="omni-focus-ring flex items-center gap-2.5 rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface)] px-3 py-2 text-left text-xs"
+                >
+                  {item.is_checked ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#268E82]" />
+                  ) : (
+                    <Circle className="h-4 w-4 shrink-0 text-[var(--omni-text-muted)]" />
+                  )}
+                  <span
+                    className={
+                      item.is_checked
+                        ? "line-through text-[var(--omni-text-muted)]"
+                        : "text-[var(--omni-text-primary)]"
+                    }
+                  >
+                    {item.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {occurrences.length > 1 && (
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+                Upcoming Recurrence Occurrences
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {occurrences.map((o) => (
+                  <span
+                    key={o.occurrence}
+                    className="omni-tabular rounded-full border border-[var(--omni-border)] bg-[var(--omni-surface)] px-3 py-1 text-[11px] text-[var(--omni-text-secondary)]"
+                  >
+                    #{o.occurrence} · {o.starts_at.slice(0, 10)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </OmniCard>
+      )}
+
+      {/* Tasks & Subtasks + Reminders */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <OmniCard className="space-y-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+              Completion Tracking
+            </p>
+            <h2 className="font-display text-lg font-bold text-[var(--omni-text-primary)]">
+              Tasks & Subtasks
+            </h2>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (taskTitle.trim()) createTaskM.mutate();
+            }}
+            className="grid gap-2 sm:grid-cols-3"
+          >
+            <OmniTextField
+              label="Task title"
+              placeholder="Task or subtask title..."
+              value={taskTitle}
+              onChange={(e) => setTaskTitle(e.target.value)}
+            />
+            <OmniSelect
+              label="Priority"
+              value={taskPriority}
+              onValueChange={setTaskPriority}
+              options={[
+                { value: "low", label: "Low priority" },
+                { value: "medium", label: "Medium priority" },
+                { value: "high", label: "High priority" },
+              ]}
+            />
+            <OmniSelect
+              label="Parent task"
+              value={parentTaskId}
+              onValueChange={setParentTaskId}
+              options={[
+                { value: "", label: "Top-level task" },
+                ...rootTasks.map((t) => ({
+                  value: t.id,
+                  label: `Subtask of: ${t.title}`,
+                })),
+              ]}
+            />
+            <div className="sm:col-span-3">
+              <OmniButton
+                type="submit"
+                size="sm"
+                disabled={createTaskM.isPending || !taskTitle.trim()}
+              >
+                <ListTodo className="h-3.5 w-3.5" />
+                Add Task
+              </OmniButton>
+            </div>
+          </form>
+
+          <div className="space-y-2">
+            {rootTasks.length === 0 ? (
+              <p className="text-xs text-[var(--omni-text-muted)]">
+                No tasks yet.
+              </p>
+            ) : (
+              rootTasks.map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleTaskM.mutate(t)}
+                      className="omni-focus-ring flex items-center gap-2 text-left text-xs font-medium"
+                    >
+                      {t.status === "done" ? (
+                        <CheckCircle2 className="h-4 w-4 text-[#268E82]" />
+                      ) : (
+                        <Circle className="h-4 w-4 text-[var(--omni-text-muted)]" />
+                      )}
+                      <span
+                        className={
+                          t.status === "done"
+                            ? "line-through text-[var(--omni-text-muted)]"
+                            : "text-[var(--omni-text-primary)]"
+                        }
+                      >
+                        {t.title}
+                      </span>
+                      <span className="rounded bg-[var(--omni-surface)] px-1.5 py-0.5 text-[10px] uppercase text-[var(--omni-text-muted)]">
+                        {t.priority}
+                      </span>
+                    </button>
+                    <OmniButton
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete task ${t.title}`}
+                      onClick={() => deleteTaskM.mutate(t.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </OmniButton>
+                  </div>
+
+                  {(subtasksByParent[t.id] || []).length > 0 && (
+                    <div className="mt-2 space-y-1.5 border-l border-[var(--omni-border)] pl-4">
+                      {subtasksByParent[t.id].map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleTaskM.mutate(sub)}
+                            className="omni-focus-ring flex items-center gap-2 text-left"
+                          >
+                            {sub.status === "done" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[#268E82]" />
+                            ) : (
+                              <Circle className="h-3.5 w-3.5 text-[var(--omni-text-muted)]" />
+                            )}
+                            <span
+                              className={
+                                sub.status === "done"
+                                  ? "line-through text-[var(--omni-text-muted)]"
+                                  : "text-[var(--omni-text-secondary)]"
+                              }
+                            >
+                              {sub.title}
+                            </span>
+                          </button>
+                          <OmniButton
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Delete subtask ${sub.title}`}
+                            onClick={() => deleteTaskM.mutate(sub.id)}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </OmniButton>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </OmniCard>
+
+        <OmniCard className="space-y-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--omni-text-muted)]">
+              User-Authorized Alerts
+            </p>
+            <h2 className="font-display text-lg font-bold text-[var(--omni-text-primary)]">
+              Reminders
+            </h2>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (remTitle.trim()) {
+                createReminderM.mutate({
+                  title: remTitle.trim(),
+                  remind_at: new Date(remAt).toISOString(),
+                });
+              }
+            }}
+            className="grid gap-2 sm:grid-cols-2"
+          >
+            <OmniTextField
+              label="Reminder title"
+              placeholder="Reminder title..."
+              value={remTitle}
+              onChange={(e) => setRemTitle(e.target.value)}
+            />
+            <OmniTextField
+              label="Remind at"
+              type="datetime-local"
+              value={remAt}
+              onChange={(e) => setRemAt(e.target.value)}
+            />
+            <div className="sm:col-span-2">
+              <OmniButton
+                type="submit"
+                size="sm"
+                disabled={createReminderM.isPending || !remTitle.trim()}
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Schedule Reminder
+              </OmniButton>
+            </div>
+          </form>
+
+          <div className="space-y-2">
+            {reminders.length === 0 ? (
+              <p className="text-xs text-[var(--omni-text-muted)]">
+                No reminders scheduled.
+              </p>
+            ) : (
+              reminders.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between rounded-[12px] border border-[var(--omni-border)] bg-[var(--omni-surface-subtle)] px-3 py-2.5 text-xs"
+                >
+                  <span className="font-medium text-[var(--omni-text-primary)]">
+                    {r.title}
+                  </span>
+                  <span className="omni-tabular text-[var(--omni-text-muted)]">
+                    {new Date(r.remind_at).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </OmniCard>
+      </div>
+
+      {/* Create Event Modal */}
+      <OmniModal
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title="Create Calendar Event"
+        description="Schedule an event with timezone, optional recurrence, and occasion context."
+        footer={
+          <>
+            <OmniButton
+              variant="ghost"
+              size="sm"
+              onClick={() => setCreateOpen(false)}
+            >
+              Cancel
+            </OmniButton>
+            <OmniButton
+              size="sm"
+              disabled={!evTitle.trim() || createEventM.isPending}
+              onClick={() => createEventM.mutate()}
+            >
+              <CalendarIcon className="h-3.5 w-3.5" />
+              Save Event
+            </OmniButton>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <OmniTextField
+            label="Event Title"
+            placeholder="Quarterly Product Presentation"
+            value={evTitle}
+            onChange={(e) => setEvTitle(e.target.value)}
+          />
+          <OmniTextField
+            label="Location"
+            placeholder="Bengaluru Office / Zoom"
+            value={evLocation}
+            onChange={(e) => setEvLocation(e.target.value)}
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <OmniTextField
+              label="Date"
+              type="date"
+              value={evDate}
+              onChange={(e) => setEvDate(e.target.value)}
+            />
+            <OmniTextField
+              label="Start"
+              type="time"
+              value={evStartTime}
+              onChange={(e) => setEvStartTime(e.target.value)}
+            />
+            <OmniTextField
+              label="End"
+              type="time"
+              value={evEndTime}
+              onChange={(e) => setEvEndTime(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <OmniSelect
+              label="Recurrence"
+              value={evRecurrence}
+              onValueChange={setEvRecurrence}
+              options={[
+                { value: "", label: "One-time" },
+                { value: "daily", label: "Daily" },
+                { value: "weekly", label: "Weekly" },
+                { value: "monthly", label: "Monthly" },
+              ]}
+            />
+            <OmniSelect
+              label="Occasion"
+              value={evOccasion}
+              onValueChange={setEvOccasion}
+              options={[
+                { value: "work", label: "Work / Presentation" },
+                { value: "formal", label: "Formal" },
+                { value: "casual", label: "Casual" },
+                { value: "travel", label: "Travel" },
+              ]}
+            />
+          </div>
+          <OmniTextField
+            label="Notes"
+            placeholder="Agenda or preparation notes..."
+            value={evDescription}
+            onChange={(e) => setEvDescription(e.target.value)}
+          />
+        </div>
+      </OmniModal>
     </div>
   );
 }

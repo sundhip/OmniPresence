@@ -1,5 +1,4 @@
-import json
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from datetime import datetime
 from app.core.config import settings
 from app.schemas.recommendation import RecommendationResponse
@@ -38,7 +37,7 @@ class AIGateway:
                     model_provider="gemini-2.0-flash",
                     created_at=datetime.utcnow()
                 )
-            except Exception as e:
+            except Exception:
                 # Seamless fallback to deterministic provider
                 pass
 

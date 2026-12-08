@@ -39,7 +39,7 @@ export class FlipkartMarketplaceProvider implements IMarketplaceProvider {
 
   public getStatus(): MarketplaceProviderStatus {
     const configured = this.isConfigured();
-    let status: MarketplaceProviderHealthStatus = configured
+    const status: MarketplaceProviderHealthStatus = configured
       ? this.lastKnownStatus === "not_configured"
         ? "healthy"
         : this.lastKnownStatus

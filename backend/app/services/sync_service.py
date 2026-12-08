@@ -1,9 +1,7 @@
-from typing import List, Dict, Any
-from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from app.models.sync import SyncMutation, ActionLog
-from app.schemas.sync import SyncMutationItem, SyncBatchRequest, SyncBatchResponse
+from app.models.sync import SyncMutation
+from app.schemas.sync import SyncBatchRequest, SyncBatchResponse
 
 class SyncService:
     async def process_batch(self, db: AsyncSession, user_id: str, request: SyncBatchRequest) -> SyncBatchResponse:

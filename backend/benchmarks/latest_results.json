@@ -5,25 +5,25 @@
       "passed": 6,
       "total": 6,
       "accuracy_pct": 100.0,
-      "total_ms": 0.031
+      "total_ms": 0.022
     },
     "document_retrieval_rerank": {
       "passed": 2,
       "total": 2,
       "accuracy_pct": 100.0,
-      "total_ms": 0.676
+      "total_ms": 0.655
     },
     "vision_deterministic": {
       "passed": 2,
       "total": 3,
       "accuracy_pct": 66.7,
-      "total_ms": 6.878
+      "total_ms": 90.635
     },
     "transit_haversine": {
       "passed": 1,
       "total": 1,
       "accuracy_pct": 100.0,
-      "total_ms": 0.008
+      "total_ms": 0.012
     }
   }
 }

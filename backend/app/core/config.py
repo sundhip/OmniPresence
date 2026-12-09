@@ -1,6 +1,7 @@
+import json
 from functools import lru_cache
-from typing import List, Literal, Optional
-from pydantic import model_validator
+from typing import Any, List, Literal, Optional, Union
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,7 +26,32 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
-    ALLOWED_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    ALLOWED_ORIGINS: Union[List[str], str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    @field_validator("ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def parse_allowed_origins(cls, v: Any) -> List[str]:
+        default = ["http://localhost:3000", "http://127.0.0.1:3000"]
+        if v is None:
+            return default
+        if isinstance(v, list):
+            cleaned = [str(item).strip() for item in v if str(item).strip()]
+            return cleaned or default
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return default
+            if s.startswith("["):
+                try:
+                    parsed = json.loads(s)
+                    if isinstance(parsed, list):
+                        cleaned = [str(item).strip() for item in parsed if str(item).strip()]
+                        return cleaned or default
+                except json.JSONDecodeError:
+                    pass
+            cleaned = [item.strip() for item in s.split(",") if item.strip()]
+            return cleaned or default
+        return default
 
     # Optional External Providers
     GOOGLE_CLIENT_ID: Optional[str] = None

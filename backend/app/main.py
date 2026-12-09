@@ -14,7 +14,7 @@ from app.api.v1.api import api_router
 from app.core.cache import cache
 from app.core.config import settings
 from app.core.exceptions import _error_payload, register_exception_handlers
-from app.core.logging import logger, request_id_ctx
+from app.core.logging import configure_logging, logger, request_id_ctx
 from app.db.session import engine
 
 
@@ -30,6 +30,7 @@ async def lifespan(_app: FastAPI):
     if settings.ENV != "test":
         logger.info("Ensuring database migrations are up to date...")
         await asyncio.to_thread(_run_migrations_sync)
+        configure_logging()
     yield
     await engine.dispose()
     logger.info("Shutdown complete for %s", settings.PROJECT_NAME)

@@ -1,7 +1,11 @@
+import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from pathlib import Path
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -9,14 +13,23 @@ from sqlalchemy import text
 from app.api.v1.api import api_router
 from app.core.cache import cache
 from app.core.config import settings
-from app.core.exceptions import register_exception_handlers
+from app.core.exceptions import _error_payload, register_exception_handlers
 from app.core.logging import logger, request_id_ctx
 from app.db.session import engine
+
+
+def _run_migrations_sync() -> None:
+    alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+    cfg = Config(str(alembic_ini))
+    command.upgrade(cfg, "head")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("Starting %s (%s)", settings.PROJECT_NAME, settings.ENV)
+    if settings.ENV != "test":
+        logger.info("Ensuring database migrations are up to date...")
+        await asyncio.to_thread(_run_migrations_sync)
     yield
     await engine.dispose()
     logger.info("Shutdown complete for %s", settings.PROJECT_NAME)
@@ -34,14 +47,6 @@ app = FastAPI(
 
 register_exception_handlers(app)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 
 @app.middleware("http")
 async def request_tracing_and_security_headers(request: Request, call_next):
@@ -49,7 +54,17 @@ async def request_tracing_and_security_headers(request: Request, call_next):
     token = request_id_ctx.set(req_id)
     start = time.perf_counter()
     try:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            logger.exception("Unhandled server exception: %s", exc)
+            response = JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content=_error_payload(
+                    "INTERNAL_SERVER_ERROR",
+                    "An unexpected error occurred.",
+                ),
+            )
     finally:
         duration_ms = round((time.perf_counter() - start) * 1000, 2)
         request_id_ctx.reset(token)
@@ -66,6 +81,15 @@ async def request_tracing_and_security_headers(request: Request, call_next):
         duration_ms,
     )
     return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 app.include_router(api_router, prefix=settings.API_V1_STR)

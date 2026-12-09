@@ -1,6 +1,7 @@
 import json
 from functools import lru_cache
 from typing import Any, List, Literal, Optional, Union
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,33 @@ class Settings(BaseSettings):
     # Database (PostgreSQL + pgvector in prod/docker; SQLite aiosqlite for fast local/test)
     DATABASE_URL: str = "sqlite+aiosqlite:///./omnixperience_dev.db"
     DATABASE_ECHO: bool = False
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, v: Any) -> Any:
+        if not isinstance(v, str):
+            return v
+        url = v.strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+        if url.startswith("postgresql+asyncpg://"):
+            parts = urlsplit(url)
+            if parts.query:
+                params = dict(parse_qsl(parts.query, keep_blank_values=True))
+                params.pop("channel_binding", None)
+                sslmode = params.pop("sslmode", None)
+                if sslmode and "ssl" not in params:
+                    if sslmode in {"require", "verify-ca", "verify-full"}:
+                        params["ssl"] = "require"
+                    elif sslmode == "disable":
+                        params["ssl"] = "disable"
+                url = urlunsplit(
+                    (parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment)
+                )
+        return url
 
     # Caching & Background Jobs (Valkey / Redis)
     REDIS_URL: Optional[str] = None

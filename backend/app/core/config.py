@@ -1,32 +1,85 @@
+from functools import lru_cache
+from typing import List, Literal, Optional
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional, List
+
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "OmniPresence API"
+    PROJECT_NAME: str = "omniXperience API"
+    VERSION: str = "2.0.0"
     API_V1_STR: str = "/api/v1"
-    
-    # Database configuration (defaults to async SQLite for local/test, PostgreSQL for Supabase)
-    DATABASE_URL: str = "sqlite+aiosqlite:///./omnipresence.db"
-    
-    # Supabase credentials (optional for standalone local mode)
-    SUPABASE_URL: Optional[str] = None
-    SUPABASE_KEY: Optional[str] = None
-    SUPABASE_JWT_SECRET: Optional[str] = "omnipresence-phase1-super-secret-jwt-key"
-    
-    # Gemini AI configuration
+    ENV: Literal["development", "test", "production"] = "development"
+
+    # Database (PostgreSQL + pgvector in prod/docker; SQLite aiosqlite for fast local/test)
+    DATABASE_URL: str = "sqlite+aiosqlite:///./omnixperience_dev.db"
+    DATABASE_ECHO: bool = False
+
+    # Caching & Background Jobs (Valkey / Redis)
+    REDIS_URL: Optional[str] = None
+    CELERY_BROKER_URL: Optional[str] = None
+    CELERY_RESULT_BACKEND: Optional[str] = None
+    CELERY_TASK_ALWAYS_EAGER: bool = True
+
+    # Security & Auth
+    JWT_SECRET_KEY: str = "dev-only-insecure-secret-change-in-production-32bytes"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 14
+    ALLOWED_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    # Optional External Providers
+    GOOGLE_CLIENT_ID: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.0-flash"
-    
-    # Weather configuration
+    FASHION_CLIP_URL: str = "http://127.0.0.1:8001"
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OPEN_METEO_BASE_URL: str = "https://api.open-meteo.com/v1/forecast"
-    
-    # Security
-    SECRET_KEY: str = "omnipresence-phase1-secret-token-key-2026"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
-    
-    # CORS
-    BACKEND_CORS_ORIGINS: List[str] = ["*"]
+    OSRM_BASE_URL: Optional[str] = None
+    NOMINATIM_BASE_URL: Optional[str] = None
+    GTFS_FEED_URL: Optional[str] = None
+    GTFS_RT_URL: Optional[str] = None
+    TRANSIT_USER_AGENT: str = "omniXperience-OmniTransit/2.0 (respectful-client)"
 
-    model_config = SettingsConfigDict(case_sensitive=True, env_file=".env")
+    # Private Object Storage (S3 / MinIO or local private directory)
+    STORAGE_BACKEND: Literal["local", "s3"] = "local"
+    LOCAL_STORAGE_PATH: str = "./.storage"
+    S3_ENDPOINT_URL: Optional[str] = None
+    S3_BUCKET: Optional[str] = None
+    S3_ACCESS_KEY_ID: Optional[str] = None
+    S3_SECRET_ACCESS_KEY: Optional[str] = None
+    S3_REGION: str = "us-east-1"
+    MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024  # 10 MB
 
-settings = Settings()
+    # Seed isolation
+    ALLOW_DEMO_SEED: bool = True
+
+    model_config = SettingsConfigDict(
+        case_sensitive=True,
+        env_file=".env",
+        extra="ignore",
+    )
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.ENV == "production":
+            if (
+                not self.JWT_SECRET_KEY
+                or "dev-only-insecure" in self.JWT_SECRET_KEY
+                or len(self.JWT_SECRET_KEY) < 32
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be at least 32 characters and non-default in production."
+                )
+            if "*" in self.ALLOWED_ORIGINS:
+                raise ValueError("ALLOWED_ORIGINS cannot contain '*' in production.")
+            if self.ALLOW_DEMO_SEED:
+                raise ValueError("ALLOW_DEMO_SEED must be False in production.")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

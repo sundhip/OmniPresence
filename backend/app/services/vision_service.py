@@ -1,5 +1,4 @@
 from typing import Dict, Any, List
-import json
 
 CATEGORY_MAPPING = {
     "t-shirt": ("Tops", "T-Shirts", "Casual"),

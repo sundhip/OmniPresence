@@ -69,8 +69,8 @@ export function analyzePhotoAppearance(
     avgSkinB = 135;
   let hairDarkness = 0.85; // 0 = blond/white, 1 = dark black
   let hairTextureVariance = 0.45;
-  let hairVerticalExtent = 0.55;
-  let faceAspect = 1.4;
+  const hairVerticalExtent = 0.55;
+  const faceAspect = 1.4;
 
   // If synthetic/contextual string hints or URL keywords exist
   const lower = imageSource.toLowerCase();

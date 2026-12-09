@@ -1,5 +1,4 @@
 import httpx
-from typing import Dict, Any, Optional
 from app.core.config import settings
 from app.schemas.weather import WeatherResponse, WeatherCondition
 
@@ -53,6 +52,7 @@ class WeatherService:
                         latitude=lat,
                         longitude=lon,
                         timezone=data.get("timezone", "UTC"),
+                        data_freshness="live",
                         current=WeatherCondition(
                             temperature_c=float(curr.get("temperature_2m", 22.0)),
                             apparent_temperature_c=float(curr.get("apparent_temperature", 22.0)),
@@ -65,7 +65,7 @@ class WeatherService:
                         ),
                         daily_summary=data.get("daily", {})
                     )
-        except Exception as e:
+        except Exception:
             # Resilient fallback if network fails
             pass
 
@@ -76,6 +76,7 @@ class WeatherService:
             latitude=lat,
             longitude=lon,
             timezone="UTC",
+            data_freshness="estimated_fallback",
             current=WeatherCondition(
                 temperature_c=22.0,
                 apparent_temperature_c=22.0,

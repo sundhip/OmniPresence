@@ -102,8 +102,8 @@ export class TransportationEngine {
    */
   public static computeDepartureTime(arrivalTimeStr: string, leadMinutes: number): string {
     const parts = arrivalTimeStr.split(":");
-    let hours = parseInt(parts[0], 10) || 10;
-    let minutes = parseInt(parts[1], 10) || 0;
+    const hours = parseInt(parts[0], 10) || 10;
+    const minutes = parseInt(parts[1], 10) || 0;
 
     let totalMinutes = hours * 60 + minutes - leadMinutes;
     if (totalMinutes < 0) {

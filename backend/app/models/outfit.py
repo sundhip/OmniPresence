@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, DateTime, JSON, Float, Text
+from sqlalchemy import Column, String, Integer, DateTime, JSON, Float
 from datetime import datetime
 from app.models.database import Base
 

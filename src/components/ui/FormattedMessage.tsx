@@ -30,7 +30,7 @@ export const FormattedMessage: React.FC<FormattedMessageProps> = ({ text, isUser
   // Render inline formatting (bold, italic, inline code)
   const renderInline = (content: string) => {
     // Clean up redundant quote asterisk combinations like *"quote"* -> "quote"
-    let clean = content.replace(/\*["']([^"']+)["']\*/g, `"$1"`);
+    const clean = content.replace(/\*["']([^"']+)["']\*/g, `"$1"`);
 
     const parts: React.ReactNode[] = [];
     let remaining = clean;

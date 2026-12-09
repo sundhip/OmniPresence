@@ -1,5 +1,5 @@
-from typing import List, Dict, Any, Optional, Tuple
-from datetime import datetime, timedelta
+from typing import List, Dict, Optional
+from datetime import datetime
 from app.models.wardrobe import WardrobeItem
 from app.models.user import Preference
 

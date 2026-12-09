@@ -1,705 +1,599 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
-import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/context/ToastContext";
-import { financeService } from "@/services/financeService";
-import { wardrobeService } from "@/services/wardrobeService";
-import { FinancialPlan, PurchaseEvaluation, TransactionCategory } from "@/types/finance";
-import { WardrobeItem } from "@/types/wardrobe";
-import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
-import { Input } from "@/components/ui/Input";
+import React, { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Plus, Receipt, Search, ShoppingBag, Trash2 } from "lucide-react";
+import { omniApi } from "@/lib/api/client";
 import {
-  Wallet,
-  Sparkles,
-  TrendingUp,
-  AlertTriangle,
-  CheckCircle2,
-  HelpCircle,
-  Plus,
-  DollarSign,
-  Shirt,
-  ShoppingBag,
-  ArrowRight,
-  RotateCcw,
-  Zap,
-  Gamepad2,
-  Utensils,
-  BookOpen,
-  Film,
-  Train,
-  Activity,
-  Receipt,
-  Trash2,
-  Info,
-} from "lucide-react";
+  OmniBentoGrid,
+  OmniButton,
+  OmniCard,
+  OmniChart,
+  OmniFileUploader,
+  OmniProgressBar,
+  OmniSelect,
+  OmniStateBanner,
+  OmniSwitch,
+  OmniTabs,
+  OmniTextField,
+} from "@/components/omnifluid";
+import { OmniCount, OmniReveal } from "@/components/omnimotion";
 
-const CATEGORY_OPTIONS: { label: string; value: TransactionCategory; icon: string }[] = [
-  { label: "🍔 Food & Dining", value: "Food & Dining", icon: "Utensils" },
-  { label: "🎮 Gaming & Tech", value: "Gaming & Tech", icon: "Gamepad2" },
-  { label: "📚 Stationery & Books", value: "Stationery & Books", icon: "BookOpen" },
-  { label: "👗 Clothing & Fashion", value: "Clothing & Fashion", icon: "Shirt" },
-  { label: "🎬 Entertainment", value: "Entertainment", icon: "Film" },
-  { label: "🚆 Travel & Transit", value: "Travel & Transit", icon: "Train" },
-  { label: "🏋️ Health & Fitness", value: "Health & Fitness", icon: "Activity" },
-  { label: "💡 Bills & Utilities", value: "Bills & Utilities", icon: "Receipt" },
-  { label: "📦 Other / General", value: "Other", icon: "ShoppingBag" },
-];
+interface TxRow {
+  id: string;
+  kind: "expense" | "income";
+  amount_minor: number;
+  currency: string;
+  merchant: string | null;
+  description: string | null;
+  is_subscription: boolean;
+  is_recurring: boolean;
+  occurred_at: string;
+}
 
-export default function FinancePage() {
-  const { user } = useAuth();
-  const { success, error: toastError } = useToast();
+interface GoalRow {
+  id: string;
+  title: string;
+  target_minor: number;
+  current_minor: number;
+  currency: string;
+}
 
-  const [plan, setPlan] = useState<FinancialPlan | null>(null);
-  const [wardrobe, setWardrobe] = useState<WardrobeItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+interface SummaryData {
+  period_month: string;
+  currency: string;
+  total_budget_minor: number;
+  total_spent_minor: number;
+  total_income_minor: number;
+  remaining_budget_minor: number;
+  subscription_total_minor: number;
+  forecast_low_minor: number;
+  forecast_high_minor: number;
+  forecast_note: string;
+  alerts: string[];
+  by_category_minor: Record<string, number>;
+}
 
-  // Category filter for transaction history
-  const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>("All");
+export default function OmniFinancePage() {
+  const qc = useQueryClient();
+  const [hasAuth, setHasAuth] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const month = new Date().toISOString().slice(0, 7);
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/+$/, "");
 
-  // "Do I Need This?" Evaluator Form State
-  const [evalItem, setEvalItem] = useState("Steam Game / Mechanical Keyboard");
-  const [evalPrice, setEvalPrice] = useState<number | string>(2500);
-  const [evalCategory, setEvalCategory] = useState<string>("Gaming & Tech");
-  const [evalColor, setEvalColor] = useState("");
-  const [evaluation, setEvaluation] = useState<PurchaseEvaluation | null>(null);
-  const [isEvaluating, setIsEvaluating] = useState(false);
+  // Forms
+  const [txKind, setTxKind] = useState<"expense" | "income">("expense");
+  const [txAmountMajor, setTxAmountMajor] = useState("");
+  const [txMerchant, setTxMerchant] = useState("");
+  const [txSub, setTxSub] = useState(false);
+  const [budgetLimitMajor, setBudgetLimitMajor] = useState("");
+  const [txSearch, setTxSearch] = useState("");
 
-  // Edit Budget Goals Modal
-  const [isEditBudgetOpen, setIsEditBudgetOpen] = useState(false);
-  const [budgetMonthly, setBudgetMonthly] = useState<number | string>(0);
-  const [budgetSavings, setBudgetSavings] = useState<number | string>(0);
+  // Receipt OCR Review
+  const [receiptDraft, setReceiptDraft] = useState<{
+    receipt_storage_key: string;
+    merchant: string;
+    amount_major: string;
+    ocr_confidence: number;
+  } | null>(null);
 
-  // Add Transaction Modal
-  const [isAddTxOpen, setIsAddTxOpen] = useState(false);
-  const [txTitle, setTxTitle] = useState("");
-  const [txAmount, setTxAmount] = useState<number | string>("");
-  const [txCategory, setTxCategory] = useState<TransactionCategory>("Food & Dining");
-  const [txNotes, setTxNotes] = useState("");
-
-  const loadData = async () => {
-    try {
-      setIsLoading(true);
-      const [fPlan, wList] = await Promise.all([
-        financeService.getFinancialPlan(),
-        wardrobeService.getItems(),
-      ]);
-      setPlan(fPlan);
-      setWardrobe(wList);
-      setBudgetMonthly(fPlan.monthlyBudget || 0);
-      setBudgetSavings(fPlan.savingsGoal || 0);
-
-      // Run initial default evaluation
-      const initialEval = await financeService.evaluatePurchase(
-        "Mechanical Keyboard",
-        2500,
-        "Gaming & Tech"
-      );
-      setEvaluation(initialEval);
-    } catch (err: any) {
-      toastError("Load Error", err.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // Goals & Purchase Analyzer
+  const [goalTitle, setGoalTitle] = useState("");
+  const [goalTargetMajor, setGoalTargetMajor] = useState("");
+  const [purchaseItem, setPurchaseItem] = useState("");
+  const [purchasePriceMajor, setPurchasePriceMajor] = useState("");
+  const [purchaseCat, setPurchaseCat] = useState("Tops");
+  const [purchaseVerdict, setPurchaseVerdict] = useState<{
+    verdict: string;
+    after_purchase_minor: number;
+    similar_owned_count: number;
+  } | null>(null);
 
   useEffect(() => {
-    loadData();
-  }, [user]);
-
-  const handleRunEvaluation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const priceNum = Number(evalPrice);
-    if (!evalItem.trim() || !priceNum || priceNum <= 0) {
-      toastError("Invalid Input", "Please provide a valid item name and price.");
-      return;
+    const tok = localStorage.getItem("omnixperience_access_token");
+    if (tok) {
+      omniApi.setAccessToken(tok);
+      setToken(tok);
+      setHasAuth(true);
     }
+  }, []);
 
-    setIsEvaluating(true);
-    try {
-      const res = await financeService.evaluatePurchase(
-        evalItem.trim(),
-        priceNum,
-        evalCategory,
-        evalColor.trim() || undefined
-      );
-      setEvaluation(res);
-      success("Evaluation Complete", `OP AI evaluated "${evalItem}".`);
-    } catch (err: any) {
-      toastError("Evaluation Failed", err.message);
-    } finally {
-      setIsEvaluating(false);
-    }
-  };
+  const authHeaders = useMemo(
+    () => ({ Authorization: `Bearer ${token}` }),
+    [token]
+  );
 
-  const handleSaveBudget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!plan) return;
-
-    const monthlyNum = Number(budgetMonthly) || 0;
-    const savingsNum = Number(budgetSavings) || 0;
-
-    const updated: FinancialPlan = {
-      ...plan,
-      monthlyBudget: monthlyNum,
-      monthlyFashionBudget: Math.round(monthlyNum * 0.35),
-      savingsGoal: savingsNum,
-      shoppingLimit: monthlyNum,
-    };
-
-    await financeService.saveFinancialPlan(updated);
-    setPlan(updated);
-    setIsEditBudgetOpen(false);
-    success("Budget Updated", "Monthly financial plan saved.");
-  };
-
-  const handleAddTransaction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const amountNum = Number(txAmount);
-    if (!txTitle.trim() || !amountNum || amountNum <= 0) {
-      toastError("Invalid Amount", "Please provide a valid amount and description.");
-      return;
-    }
-
-    const updated = await financeService.addTransaction({
-      title: txTitle.trim(),
-      amount: amountNum,
-      date: new Date().toISOString().split("T")[0],
-      category: txCategory,
-      notes: txNotes.trim() || undefined,
-    });
-
-    setPlan(updated);
-    setIsAddTxOpen(false);
-    setTxTitle("");
-    setTxAmount("");
-    setTxNotes("");
-    success("Expense Logged", `₹${amountNum.toLocaleString()} logged under ${txCategory}.`);
-  };
-
-  const handleDeleteTransaction = async (id: string) => {
-    const updated = await financeService.deleteTransaction(id);
-    setPlan(updated);
-    success("Expense Removed", "Transaction deleted from spending history.");
-  };
-
-  const spent = plan?.spentThisMonth || 0;
-  const budget = plan?.monthlyBudget || 0;
-  const savings = plan?.savingsGoal || 0;
-  const remaining = budget > 0 ? Math.max(0, budget - spent) : 0;
-  const percentSpent = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
-
-  // Compute category totals
-  const categoryTotals = (plan?.transactions || []).reduce((acc, tx) => {
-    acc[tx.category] = (acc[tx.category] || 0) + tx.amount;
-    return acc;
-  }, {} as Record<string, number>);
-
-  const filteredTransactions = (plan?.transactions || []).filter((tx) => {
-    if (activeCategoryFilter === "All") return true;
-    return tx.category === activeCategoryFilter;
+  const summaryQ = useQuery({
+    queryKey: ["finance", "summary", month],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/finance/summary?period_month=${month}`, { headers: authHeaders });
+      return (await res.json()) as { data: SummaryData };
+    },
+    enabled: hasAuth && Boolean(token),
   });
 
+  const txQ = useQuery({
+    queryKey: ["finance", "transactions", txSearch],
+    queryFn: async () => {
+      const qs = txSearch.trim() ? `?q=${encodeURIComponent(txSearch.trim())}` : "";
+      const res = await fetch(`${apiBase}/finance/transactions${qs}`, { headers: authHeaders });
+      return (await res.json()) as { data: TxRow[] };
+    },
+    enabled: hasAuth && Boolean(token),
+  });
+
+  const goalsQ = useQuery({
+    queryKey: ["finance", "goals"],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/finance/goals`, { headers: authHeaders });
+      return (await res.json()) as { data: GoalRow[] };
+    },
+    enabled: hasAuth && Boolean(token),
+  });
+
+  const addTxMut = useMutation({
+    mutationFn: async (payload: {
+      kind: "expense" | "income";
+      amount_minor: number;
+      merchant: string;
+      is_subscription: boolean;
+      receipt_storage_key?: string;
+      ocr_confidence?: number;
+    }) => {
+      const res = await fetch(`${apiBase}/finance/transactions`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Failed to add transaction");
+      return res.json();
+    },
+    onSuccess: () => {
+      setTxAmountMajor("");
+      setTxMerchant("");
+      setReceiptDraft(null);
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+
+  const setBudgetMut = useMutation({
+    mutationFn: async () => {
+      const limitMinor = Math.round(Number(budgetLimitMajor) * 100);
+      await fetch(`${apiBase}/finance/budgets`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: `Monthly ${month}`,
+          period_month: month,
+          limit_minor: limitMinor,
+        }),
+      });
+    },
+    onSuccess: () => {
+      setBudgetLimitMajor("");
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+
+  const addGoalMut = useMutation({
+    mutationFn: async () => {
+      await fetch(`${apiBase}/finance/goals`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: goalTitle.trim(),
+          target_minor: Math.round(Number(goalTargetMajor) * 100),
+        }),
+      });
+    },
+    onSuccess: () => {
+      setGoalTitle("");
+      setGoalTargetMajor("");
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+
+  const handleReceiptUpload = async (files: File[]) => {
+    if (!files[0] || !token) return;
+    const form = new FormData();
+    form.append("file", files[0]);
+    const res = await fetch(`${apiBase}/finance/receipts/extract`, {
+      method: "POST",
+      headers: authHeaders,
+      body: form,
+    }).then((r) => r.json());
+    if (res?.data) {
+      setReceiptDraft({
+        receipt_storage_key: res.data.receipt_storage_key,
+        merchant: res.data.extracted.merchant,
+        amount_major: String((res.data.extracted.amount_minor || 0) / 100),
+        ocr_confidence: res.data.extracted.ocr_confidence,
+      });
+    }
+  };
+
+  const handleAnalyzePurchase = async () => {
+    if (!token || !purchaseItem.trim() || !purchasePriceMajor) return;
+    const res = await fetch(`${apiBase}/finance/analyze-purchase`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        item_query: purchaseItem.trim(),
+        price_minor: Math.round(Number(purchasePriceMajor) * 100),
+        category: purchaseCat,
+      }),
+    }).then((r) => r.json());
+    if (res?.data) setPurchaseVerdict(res.data);
+  };
+
+  const handleExportCsv = async () => {
+    if (!token) return;
+    const text = await fetch(`${apiBase}/finance/export.csv`, { headers: authHeaders }).then((r) => r.text());
+    const blob = new Blob([text], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "omnifinance-transactions.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const sum = summaryQ.data?.data;
+  const budgetPct =
+    sum && sum.total_budget_minor > 0
+      ? Math.min(100, Math.round((sum.total_spent_minor * 100) / sum.total_budget_minor))
+      : 0;
+
+  const chartOption = useMemo(() => {
+    const cats = Object.entries(sum?.by_category_minor || {});
+    return {
+      xAxis: { type: "category" as const, data: cats.length ? cats.map(([k]) => k) : ["No Expenses"] },
+      yAxis: { type: "value" as const },
+      series: [
+        {
+          name: "Spend (₹)",
+          type: "bar" as const,
+          barWidth: 22,
+          itemStyle: { color: "#268E82", borderRadius: [6, 6, 0, 0] },
+          data: cats.length ? cats.map(([, v]) => Math.round(v / 100)) : [0],
+        },
+      ],
+    };
+  }, [sum]);
+
   return (
-    <div className="space-y-8 animate-fade-in max-w-5xl pb-16">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="mx-auto max-w-[1400px] space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-primary)] tracking-tight">
-              Financial Budget & Spending Intelligence
-            </h1>
-            <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20">
-              Personal Goals
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-            Track daily expenses across Food, Gaming, Stationery, Fashion, Travel, and evaluate &quot;Do I Need This?&quot;
+          <p className="font-mono text-xs uppercase tracking-widest text-[#268E82]">
+            OmniFinance · Deterministic Financial Intelligence
           </p>
+          <h1 className="font-display text-2xl font-extrabold sm:text-3xl">
+            Money &amp; Purchase Intelligence
+          </h1>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setBudgetMonthly(plan?.monthlyBudget || 0);
-              setBudgetSavings(plan?.savingsGoal || 0);
-              setIsEditBudgetOpen(true);
-            }}
-            leftIcon={<TrendingUp className="w-4 h-4" />}
-          >
-            Adjust Budget
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setTxAmount("");
-              setTxTitle("");
-              setTxNotes("");
-              setIsAddTxOpen(true);
-            }}
-            leftIcon={<Plus className="w-4 h-4" />}
-          >
-            Log Expense
-          </Button>
-        </div>
+        {hasAuth && (
+          <OmniButton size="sm" variant="secondary" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={handleExportCsv}>
+            Export CSV
+          </OmniButton>
+        )}
       </div>
 
-      {/* Zero Budget Prompt Banner */}
-      {budget === 0 && (
-        <div className="p-4 rounded-3xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 flex items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5 text-[var(--text-primary)]">
-            <Info className="w-4 h-4 text-[var(--primary)] flex-shrink-0" />
-            <span>
-              All budget values are set to <strong>₹0</strong> by default. Click <strong>Adjust Budget</strong> to set your monthly spending allowance and savings target.
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setIsEditBudgetOpen(true)}
-            className="flex-shrink-0 text-xs py-1.5 px-3"
-          >
-            Set Budget
-          </Button>
-        </div>
-      )}
-
-      {/* 1. FINANCIAL DASHBOARD METRICS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Monthly Budget
-          </span>
-          <p className="text-2xl font-black text-[var(--text-primary)]">
-            ₹{budget.toLocaleString()}
-          </p>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {budget === 0 ? "Not configured yet" : "Total monthly allowance"}
-          </span>
-        </div>
-
-        <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Spent This Month
-          </span>
-          <p className="text-2xl font-black text-amber-500">
-            ₹{spent.toLocaleString()}
-          </p>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {spent === 0 ? "No expenses logged yet" : `${percentSpent}% of budget used`}
-          </span>
-        </div>
-
-        <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Remaining Budget
-          </span>
-          <p className="text-2xl font-black text-emerald-500">
-            ₹{remaining.toLocaleString()}
-          </p>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {budget === 0 ? "Set budget to track" : "Available allowance"}
-          </span>
-        </div>
-
-        <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Savings Target
-          </span>
-          <p className="text-2xl font-black text-[var(--primary)]">
-            ₹{savings.toLocaleString()}
-          </p>
-          <span className="text-[11px] text-[var(--text-muted)]">Target monthly savings</span>
-        </div>
-      </div>
-
-      {/* Budget Progress Meter */}
-      <div className="p-6 sm:p-7 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-3">
-        <div className="flex justify-between items-center text-xs font-bold">
-          <span className="text-[var(--text-primary)]">Monthly Budget Utilization</span>
-          <span className="text-[var(--text-secondary)]">
-            {budget === 0 ? "0% (Budget not set)" : `${percentSpent}% Used`}
-          </span>
-        </div>
-        <div className="w-full h-3 rounded-full bg-[var(--surface-soft)] overflow-hidden">
-          <div
-            className={`h-full transition-all duration-500 rounded-full ${
-              percentSpent >= 90
-                ? "bg-rose-500"
-                : percentSpent >= 70
-                ? "bg-amber-500"
-                : "bg-emerald-500"
-            }`}
-            style={{ width: `${percentSpent}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Category Spending Breakdown Badges */}
-      <div className="p-6 sm:p-7 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-4">
-        <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">
-          Expenditure Breakdown by Category
-        </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { label: "Food & Dining", key: "Food & Dining", emoji: "🍔" },
-            { label: "Gaming & Tech", key: "Gaming & Tech", emoji: "🎮" },
-            { label: "Stationery & Books", key: "Stationery & Books", emoji: "📚" },
-            { label: "Clothing & Fashion", key: "Clothing & Fashion", emoji: "👗" },
-            { label: "Entertainment", key: "Entertainment", emoji: "🎬" },
-            { label: "Travel & Transit", key: "Travel & Transit", emoji: "🚆" },
-            { label: "Health & Fitness", key: "Health & Fitness", emoji: "🏋️" },
-            { label: "Bills & Utilities", key: "Bills & Utilities", emoji: "💡" },
-          ].map((cat) => {
-            const catSpent = categoryTotals[cat.key] || 0;
-            return (
-              <div
-                key={cat.key}
-                className="p-3.5 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] space-y-1"
-              >
-                <span className="text-xs font-medium text-[var(--text-muted)] flex items-center gap-1.5">
-                  <span>{cat.emoji}</span> {cat.label}
-                </span>
-                <p className="text-base font-bold text-[var(--text-primary)]">
-                  ₹{catSpent.toLocaleString()}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 2. "DO I NEED THIS?" PURCHASE EVALUATOR (Supports Any Category) */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-[var(--primary)]" />
-            <div>
-              <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                &quot;Do I Need This?&quot; — Smart Purchase Evaluator
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Evaluate any prospective purchase (Food, Gaming, Stationery, Tech, Fashion) against your budget and existing inventory.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Evaluator Form */}
-        <form onSubmit={handleRunEvaluation} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Input
-            label="Prospective Item *"
-            value={evalItem}
-            onChange={(e) => setEvalItem(e.target.value)}
-            placeholder="e.g. Mechanical Keyboard, Gaming headset, Zara Jacket"
-            required
-          />
-
-          <Input
-            label="Price (₹) *"
-            type="number"
-            value={evalPrice}
-            onChange={(e) => setEvalPrice(e.target.value)}
-            required
-          />
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-              Category
-            </label>
-            <select
-              value={evalCategory}
-              onChange={(e) => setEvalCategory(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text-primary)]"
-            >
-              {CATEGORY_OPTIONS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-              Color / Note (Optional)
-            </label>
-            <input
-              type="text"
-              value={evalColor}
-              onChange={(e) => setEvalColor(e.target.value)}
-              placeholder="e.g. Black, Wireless, 1-Month"
-              className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text-primary)]"
+      {!hasAuth ? (
+        <OmniStateBanner
+          kind="empty"
+          title="Sign in to access OmniFinance"
+          description="All financial records use integer minor-unit arithmetic and remain strictly private to your account."
+        />
+      ) : (
+        <>
+          {sum?.alerts && sum.alerts.length > 0 && (
+            <OmniStateBanner
+              kind="error"
+              title="Budget Alert"
+              description={sum.alerts.join(" ")}
             />
-          </div>
+          )}
 
-          <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
-            <Button
-              variant="primary"
-              size="md"
-              type="submit"
-              isLoading={isEvaluating}
-              leftIcon={<Sparkles className="w-4 h-4" />}
-            >
-              Evaluate with OP AI
-            </Button>
-          </div>
-        </form>
+          {/* Top Bento: Progress Ring + KPIs + Category Chart */}
+          <OmniBentoGrid>
+            <OmniCard accent="teal" className="flex items-center justify-between gap-4 md:col-span-6 xl:col-span-4">
+              <div className="space-y-1">
+                <p className="text-xs text-[var(--omni-text-muted)]">Monthly Budget ({month})</p>
+                <p className="text-2xl">
+                  <OmniCount value={Math.round((sum?.remaining_budget_minor ?? 0) / 100)} prefix="₹" />
+                </p>
+                <p className="text-xs text-[var(--omni-text-secondary)]">
+                  Remaining of ₹{Math.round((sum?.total_budget_minor ?? 0) / 100)}
+                </p>
+                <p className="pt-1 text-[11px] text-[var(--omni-text-muted)]">
+                  Subscriptions: ₹{Math.round((sum?.subscription_total_minor ?? 0) / 100)}
+                </p>
+              </div>
+              <svg viewBox="0 0 80 80" className="h-20 w-20 shrink-0" aria-label="Budget progress ring">
+                <circle cx="40" cy="40" r="32" fill="none" stroke="var(--omni-surface-subtle)" strokeWidth="8" />
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="32"
+                  fill="none"
+                  stroke={budgetPct >= 90 ? "#E99B62" : "#268E82"}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeDasharray={`${(budgetPct / 100) * 201} 201`}
+                  transform="rotate(-90 40 40)"
+                />
+                <text x="40" y="44" textAnchor="middle" className="fill-current text-xs font-bold">
+                  {budgetPct}%
+                </text>
+              </svg>
+            </OmniCard>
 
-        {/* EVALUATION RESULT DISPLAY */}
-        {evaluation && (
-          <div className="p-6 rounded-3xl bg-[var(--surface-soft)] border border-[var(--border)] space-y-4 animate-fade-in">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                    evaluation.verdict === "High Redundancy"
-                      ? "bg-amber-500/10 text-amber-500 border border-amber-500/20"
-                      : evaluation.verdict === "Budget Alert"
-                      ? "bg-rose-500/10 text-rose-500 border border-rose-500/20"
-                      : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                  }`}
+            <OmniCard accent="copper" className="md:col-span-6 xl:col-span-4 space-y-2">
+              <p className="text-xs text-[var(--omni-text-muted)]">Spending Forecast Band</p>
+              <p className="omni-tabular font-display text-xl font-bold text-[#E99B62]">
+                ₹{Math.round((sum?.forecast_low_minor ?? 0) / 100)} – ₹{Math.round((sum?.forecast_high_minor ?? 0) / 100)}
+              </p>
+              <p className="text-xs text-[var(--omni-text-muted)]">
+                {sum?.forecast_note || "Informational estimate (±15% range) — not a financial guarantee."}
+              </p>
+              <div className="flex gap-2 pt-2">
+                <OmniTextField
+                  label="Set Budget (₹)"
+                  type="number"
+                  value={budgetLimitMajor}
+                  onChange={(e) => setBudgetLimitMajor(e.target.value)}
+                  placeholder="5000"
+                />
+                <OmniButton
+                  size="sm"
+                  variant="primary"
+                  className="self-end"
+                  disabled={!budgetLimitMajor}
+                  onClick={() => setBudgetMut.mutate()}
                 >
-                  Verdict: {evaluation.verdict}
-                </span>
+                  Save
+                </OmniButton>
               </div>
-              <span className="text-xs text-[var(--text-muted)]">
-                Evaluated for &quot;{evaluation.itemQuery}&quot; (₹{evaluation.price.toLocaleString()})
-              </span>
-            </div>
+            </OmniCard>
 
-            {/* Explanation */}
-            <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed">
-              {evaluation.explanation}
-            </p>
+            <OmniCard accent="teal" className="md:col-span-12 xl:col-span-4">
+              <p className="mb-2 text-xs font-semibold text-[var(--omni-text-secondary)]">
+                Category Breakdown
+              </p>
+              <OmniChart option={chartOption} height={160} />
+            </OmniCard>
+          </OmniBentoGrid>
 
-            {/* Metrics Breakdown */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
-              <div className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--text-muted)]">
-                  Category Spending History
-                </span>
-                <p className="text-lg font-bold text-[var(--text-primary)]">
-                  {evaluation.existingSimilarItemsCount} item(s) / logs
-                </p>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {evaluation.similarItemNames.slice(0, 2).join(", ") || "No duplicate purchases logged"}
-                </span>
-              </div>
+          <OmniTabs
+            variant="segmented"
+            items={[
+              {
+                value: "transactions",
+                label: "Transactions & Subscriptions",
+                content: (
+                  <OmniBentoGrid>
+                    <OmniCard accent="teal" className="space-y-3 md:col-span-5">
+                      <h2 className="font-display text-base font-bold">Record Transaction</h2>
+                      <div className="grid grid-cols-2 gap-3">
+                        <OmniSelect
+                          label="Type"
+                          value={txKind}
+                          onValueChange={(v) => setTxKind(v as "expense" | "income")}
+                          options={[
+                            { value: "expense", label: "Expense" },
+                            { value: "income", label: "Income" },
+                          ]}
+                        />
+                        <OmniTextField
+                          label="Amount (₹)"
+                          type="number"
+                          value={txAmountMajor}
+                          onChange={(e) => setTxAmountMajor(e.target.value)}
+                          placeholder="450"
+                        />
+                      </div>
+                      <OmniTextField
+                        label="Merchant / Note"
+                        value={txMerchant}
+                        onChange={(e) => setTxMerchant(e.target.value)}
+                        placeholder="e.g. Metro Card / Coffee"
+                      />
+                      <OmniSwitch
+                        label="Subscription / Recurring"
+                        checked={txSub}
+                        onCheckedChange={setTxSub}
+                      />
+                      <OmniButton
+                        variant="primary"
+                        className="w-full"
+                        disabled={!txAmountMajor || Number(txAmountMajor) <= 0}
+                        leftIcon={<Plus className="h-4 w-4" />}
+                        onClick={() =>
+                          addTxMut.mutate({
+                            kind: txKind,
+                            amount_minor: Math.round(Number(txAmountMajor) * 100),
+                            merchant: txMerchant || "Manual Entry",
+                            is_subscription: txSub,
+                          })
+                        }
+                      >
+                        Add Transaction
+                      </OmniButton>
+                    </OmniCard>
 
-              <div className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--text-muted)]">
-                  Budget Utilization
-                </span>
-                <p className="text-lg font-bold text-[var(--text-primary)]">
-                  {percentSpent}% Used
-                </p>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  ₹{spent.toLocaleString()} spent of ₹{budget.toLocaleString()}
-                </span>
-              </div>
+                    <OmniCard className="space-y-3 md:col-span-7">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-display text-base font-bold">Transaction Timeline</h2>
+                        <div className="flex items-center gap-2 rounded-[12px] border border-[var(--omni-border)] px-3">
+                          <Search className="h-3.5 w-3.5 text-[var(--omni-text-muted)]" />
+                          <input
+                            value={txSearch}
+                            onChange={(e) => setTxSearch(e.target.value)}
+                            placeholder="Search..."
+                            className="h-8 w-36 bg-transparent text-xs focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                      {(txQ.data?.data.length ?? 0) === 0 ? (
+                        <OmniStateBanner kind="empty" title="No transactions yet" description="Record an income or expense entry to begin." />
+                      ) : (
+                        <ul className="space-y-2 text-xs">
+                          {txQ.data!.data.map((tx) => (
+                            <OmniReveal key={tx.id}>
+                              <li className="flex items-center justify-between rounded-[12px] bg-[var(--omni-surface-elevated)] px-3.5 py-2.5">
+                                <div>
+                                  <p className="font-semibold">{tx.merchant || tx.kind}</p>
+                                  <p className="text-[var(--omni-text-muted)]">
+                                    {tx.occurred_at.slice(0, 10)} {tx.is_subscription ? "· Subscription" : ""}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <span className={`omni-tabular font-mono font-bold ${tx.kind === "income" ? "text-[#268E82]" : ""}`}>
+                                    {tx.kind === "income" ? "+" : "-"}₹{(tx.amount_minor / 100).toFixed(2)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label="Delete transaction"
+                                    onClick={() =>
+                                      fetch(`${apiBase}/finance/transactions/${tx.id}`, {
+                                        method: "DELETE",
+                                        headers: authHeaders,
+                                      }).then(() => qc.invalidateQueries({ queryKey: ["finance"] }))
+                                    }
+                                    className="text-[var(--omni-text-muted)] hover:text-[var(--omni-error)]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </li>
+                            </OmniReveal>
+                          ))}
+                        </ul>
+                      )}
+                    </OmniCard>
+                  </OmniBentoGrid>
+                ),
+              },
+              {
+                value: "receipt",
+                label: "Receipt Review",
+                content: (
+                  <OmniCard accent="copper" className="space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Receipt className="h-4 w-4 text-[#E99B62]" />
+                      <h2 className="font-display text-base font-bold">
+                        Receipt Upload &amp; Editable Extraction
+                      </h2>
+                    </div>
+                    <OmniFileUploader onFilesSelected={handleReceiptUpload} />
+                    {receiptDraft && (
+                      <div className="space-y-3 rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-elevated)] p-4">
+                        <p className="text-xs text-[var(--omni-text-muted)]">
+                          Extraction confidence: {Math.round(receiptDraft.ocr_confidence * 100)}% — verify before saving.
+                        </p>
+                        <div className="grid grid-cols-2 gap-3">
+                          <OmniTextField
+                            label="Merchant"
+                            value={receiptDraft.merchant}
+                            onChange={(e) => setReceiptDraft({ ...receiptDraft, merchant: e.target.value })}
+                          />
+                          <OmniTextField
+                            label="Amount (₹)"
+                            type="number"
+                            value={receiptDraft.amount_major}
+                            onChange={(e) => setReceiptDraft({ ...receiptDraft, amount_major: e.target.value })}
+                          />
+                        </div>
+                        <OmniButton
+                          size="sm"
+                          variant="primary"
+                          onClick={() =>
+                            addTxMut.mutate({
+                              kind: "expense",
+                              amount_minor: Math.round(Number(receiptDraft.amount_major) * 100),
+                              merchant: receiptDraft.merchant,
+                              is_subscription: false,
+                              receipt_storage_key: receiptDraft.receipt_storage_key,
+                              ocr_confidence: receiptDraft.ocr_confidence,
+                            })
+                          }
+                        >
+                          Confirm &amp; Save Transaction
+                        </OmniButton>
+                      </div>
+                    )}
+                  </OmniCard>
+                ),
+              },
+              {
+                value: "goals",
+                label: "Savings Goals & Affordability",
+                content: (
+                  <OmniBentoGrid>
+                    <OmniCard accent="teal" className="space-y-4 md:col-span-6">
+                      <h2 className="font-display text-base font-bold">Savings Goals</h2>
+                      <div className="grid grid-cols-2 gap-3">
+                        <OmniTextField label="Goal Title" value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Emergency Fund" />
+                        <OmniTextField label="Target (₹)" type="number" value={goalTargetMajor} onChange={(e) => setGoalTargetMajor(e.target.value)} placeholder="50000" />
+                      </div>
+                      <OmniButton size="sm" variant="primary" disabled={!goalTitle || !goalTargetMajor} onClick={() => addGoalMut.mutate()}>
+                        Create Goal
+                      </OmniButton>
+                      <div className="space-y-3">
+                        {(goalsQ.data?.data || []).map((g) => (
+                          <OmniProgressBar
+                            key={g.id}
+                            label={`${g.title} (₹${g.current_minor / 100} / ₹${g.target_minor / 100})`}
+                            value={g.current_minor}
+                            max={g.target_minor}
+                          />
+                        ))}
+                      </div>
+                    </OmniCard>
 
-              <div className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-                <span className="text-[10px] uppercase font-bold text-[var(--text-muted)]">
-                  Remaining After Purchase
-                </span>
-                <p
-                  className={`text-lg font-bold ${
-                    evaluation.budgetImpact.isOverBudget ? "text-rose-500" : "text-emerald-500"
-                  }`}
-                >
-                  ₹{evaluation.budgetImpact.remainingAfter.toLocaleString()}
-                </p>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {evaluation.budgetImpact.isOverBudget
-                    ? `Exceeds budget by ₹${evaluation.budgetImpact.overBudgetBy}`
-                    : "Within monthly budget"}
-                </span>
-              </div>
-            </div>
-
-            {/* Alternative Suggestion */}
-            {evaluation.alternativeSuggestion && (
-              <div className="p-4 rounded-2xl bg-[var(--primary-soft)] border border-[var(--primary)]/20 text-xs space-y-1 text-[var(--text-primary)]">
-                <div className="flex items-center gap-1.5 font-bold text-[var(--primary)]">
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>OP AI Financial Advisor:</span>
-                </div>
-                <p className="text-[11px] text-[var(--text-secondary)]">
-                  {evaluation.alternativeSuggestion.reason}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 3. RECENT EXPENSES LOG & TRANSACTIONS */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-card)] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
-            Logged Expenses ({filteredTransactions.length})
-          </h2>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {["All", "Food & Dining", "Gaming & Tech", "Stationery & Books", "Clothing & Fashion", "Travel & Transit"].map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategoryFilter(cat)}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                  activeCategoryFilter === cat
-                    ? "bg-[var(--primary)] text-white"
-                    : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:bg-[var(--surface)] border border-[var(--border)]"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {filteredTransactions.length === 0 ? (
-          <div className="text-center py-10 space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--text-muted)]">
-              <Wallet className="w-6 h-6" />
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              No expenses recorded in this view. Click <strong>&quot;Log Expense&quot;</strong> to record your daily spending.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {filteredTransactions.map((tx) => (
-              <div
-                key={tx.id}
-                className="p-3.5 rounded-2xl bg-[var(--surface-soft)] border border-[var(--border-subtle)] flex justify-between items-center text-xs group"
-              >
-                <div>
-                  <p className="font-bold text-[var(--text-primary)]">{tx.title}</p>
-                  <span className="text-[10px] text-[var(--text-muted)]">
-                    {tx.date} • {tx.category} {tx.notes ? `• ${tx.notes}` : ""}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-bold text-sm text-[var(--text-primary)]">
-                    ₹{tx.amount.toLocaleString()}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTransaction(tx.id)}
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 transition-all cursor-pointer"
-                    title="Delete Transaction"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ADJUST BUDGET MODAL */}
-      <Modal
-        isOpen={isEditBudgetOpen}
-        onClose={() => setIsEditBudgetOpen(false)}
-        title="Adjust Monthly Budget & Goals"
-        size="sm"
-      >
-        <form onSubmit={handleSaveBudget} className="space-y-4">
-          <Input
-            label="Total Monthly Budget (₹) *"
-            type="number"
-            value={budgetMonthly}
-            onChange={(e) => setBudgetMonthly(e.target.value)}
-            placeholder="e.g. 15000"
-            required
+                    <OmniCard accent="copper" className="space-y-4 md:col-span-6">
+                      <div className="flex items-center gap-2">
+                        <ShoppingBag className="h-4 w-4 text-[#E99B62]" />
+                        <h2 className="font-display text-base font-bold">
+                          Purchase Affordability Analysis
+                        </h2>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <OmniTextField label="Item" value={purchaseItem} onChange={(e) => setPurchaseItem(e.target.value)} placeholder="Linen Shirt" />
+                        <OmniTextField label="Price (₹)" type="number" value={purchasePriceMajor} onChange={(e) => setPurchasePriceMajor(e.target.value)} placeholder="2500" />
+                        <OmniSelect
+                          label="Category"
+                          value={purchaseCat}
+                          onValueChange={setPurchaseCat}
+                          options={[
+                            { value: "Tops", label: "Tops" },
+                            { value: "Bottoms", label: "Bottoms" },
+                            { value: "Outerwear", label: "Outerwear" },
+                            { value: "Shoes", label: "Shoes" },
+                          ]}
+                        />
+                      </div>
+                      <OmniButton size="sm" variant="chromatic" onClick={handleAnalyzePurchase}>
+                        Evaluate Purchase
+                      </OmniButton>
+                      {purchaseVerdict && (
+                        <div className="rounded-[14px] border border-[var(--omni-border)] bg-[var(--omni-surface-elevated)] p-4 text-xs space-y-1">
+                          <p className="font-display text-sm font-bold text-[#268E82]">
+                            Verdict: {purchaseVerdict.verdict}
+                          </p>
+                          <p>Similar owned in OmniCloset: {purchaseVerdict.similar_owned_count}</p>
+                          <p>Remaining budget after purchase: ₹{Math.round(purchaseVerdict.after_purchase_minor / 100)}</p>
+                        </div>
+                      )}
+                    </OmniCard>
+                  </OmniBentoGrid>
+                ),
+              },
+            ]}
           />
-          <Input
-            label="Monthly Savings Target (₹) *"
-            type="number"
-            value={budgetSavings}
-            onChange={(e) => setBudgetSavings(e.target.value)}
-            placeholder="e.g. 3000"
-            required
-          />
-
-          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-subtle)]">
-            <Button variant="outline" type="button" onClick={() => setIsEditBudgetOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit">
-              Save Budget
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* ADD TRANSACTION MODAL */}
-      <Modal
-        isOpen={isAddTxOpen}
-        onClose={() => setIsAddTxOpen(false)}
-        title="Log New Expense"
-        size="sm"
-      >
-        <form onSubmit={handleAddTransaction} className="space-y-4">
-          <Input
-            label="Description *"
-            placeholder="e.g. Lunch with friends, Steam Game, Stationery notebook"
-            value={txTitle}
-            onChange={(e) => setTxTitle(e.target.value)}
-            required
-          />
-          <Input
-            label="Amount (₹) *"
-            type="number"
-            value={txAmount}
-            onChange={(e) => setTxAmount(e.target.value)}
-            placeholder="e.g. 350"
-            required
-          />
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-              Expense Category *
-            </label>
-            <select
-              value={txCategory}
-              onChange={(e) => setTxCategory(e.target.value as TransactionCategory)}
-              className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text-primary)]"
-            >
-              {CATEGORY_OPTIONS.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <Input
-            label="Notes (Optional)"
-            placeholder="e.g. Personal project, Weekend treat"
-            value={txNotes}
-            onChange={(e) => setTxNotes(e.target.value)}
-          />
-
-          <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border-subtle)]">
-            <Button variant="outline" type="button" onClick={() => setIsAddTxOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit">
-              Log Expense
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        </>
+      )}
     </div>
   );
 }

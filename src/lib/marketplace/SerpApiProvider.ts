@@ -54,7 +54,7 @@ export class SerpApiProvider implements IMarketplaceProvider {
   public getStatus(): MarketplaceProviderStatus {
     const configured = this.isConfigured();
     const activeKey = this.getApiKey();
-    let status: MarketplaceProviderHealthStatus = configured
+    const status: MarketplaceProviderHealthStatus = configured
       ? this.lastKnownStatus === "not_configured"
         ? "healthy"
         : this.lastKnownStatus

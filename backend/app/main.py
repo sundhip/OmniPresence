@@ -19,7 +19,7 @@ from app.db.session import engine
 
 
 def _run_migrations_sync() -> None:
-    alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
+    alembic_ini = Path(__file__).resolve().parents[1] / "alembic.ini"
     cfg = Config(str(alembic_ini))
     command.upgrade(cfg, "head")
 
